@@ -49,7 +49,7 @@
 const { useState, useEffect, useMemo, useRef } = React;
 
 /* ---------- MB JOURNAL · týždenná kniha obchodov ---------- */
-const APP_VERSION = "2026-07-24.3"; // pri každom update na GitHube zvýš
+const APP_VERSION = "2026-07-24.4"; // pri každom update na GitHube zvýš
 const STORAGE_KEY = "mb-journal-v1"; // nikdy nemeniť — dáta sú pod týmto kľúčom
 
 const P = {
@@ -72,8 +72,10 @@ const PAIRS = ["SPX","NDX","DAX","Brent","XAU","EUR","GBP","JPY"];
 
 /* stĺpce tabuľky — ako v Numbers: Dátum | Nástroj | Spustené | Výsledok | Pozn | RR | Zisk/Strata | % */
 /* Dátum | Nástroj | Spustené | Výsledok | Smer | Poznámka | RR | Zisk/Strata | % */
-const GRID = "72px 94px 78px 78px 56px minmax(110px,1fr) 64px 126px 82px";
-const GRID_MIN = 800; // px — pod touto šírkou sa tabuľka posúva horizontálne (iPad na šírku bez posunu)
+const GRID = "88px 108px 100px 100px 100px minmax(150px,1fr) 78px 152px 94px";
+/* jemný zvislý oddeľovník pre stĺpce Spustené / Výsledok / Smer */
+const SEP = { borderLeft:"1px solid rgba(255,255,255,0.09)" };
+const GRID_MIN = 990; // px — pod touto šírkou sa tabuľka posúva horizontálne (iPad na šírku bez posunu)
 
 /* ---------- dátumy ---------- */
 const pad2 = (n) => String(n).padStart(2,"0");
@@ -361,6 +363,7 @@ const App = () => {
   const [wizard, setWizard] = useState(null);
   const [balEdit, setBalEdit] = useState(false);
   const [totalOpen, setTotalOpen] = useState(false);
+  const [weekOpen, setWeekOpen] = useState(false);
   const [ioOpen, setIoOpen] = useState(false);
   const [dockCopied, setDockCopied] = useState(false);
   const [importMsg, setImportMsg] = useState("");
@@ -553,6 +556,88 @@ const App = () => {
     );
   };
 
+  /* ---------- týždenné štatistiky ---------- */
+  const renderWeek = () => {
+    /* denné P/L v rámci týždňa */
+    const days = [0,1,2,3,4,5,6].map(i => {
+      const d = addDays(monday, i);
+      const list = ws.trades.filter(t => t.date === d);
+      const sum = list.reduce((a,t) => a + (t.pnl ?? 0), 0);
+      return { d, sum, n: list.length };
+    });
+    const maxAbs = Math.max(1, ...days.map(x => Math.abs(x.sum)));
+    return (
+      <div className="fade-anim" style={{ position:"fixed", inset:0, zIndex:50, display:"flex", flexDirection:"column",
+        background:"rgba(18,18,18,0.94)", backdropFilter:"blur(26px)", WebkitBackdropFilter:"blur(26px)" }}>
+        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"max(16px, env(safe-area-inset-top)) 20px 12px" }}>
+          <button onClick={()=>setWeekOpen(false)} style={{ color:P.dim, fontFamily:SANS, fontSize:16 }}>Zavrieť</button>
+          <div style={{ color:P.text, fontWeight:650, fontFamily:SANS, fontSize:16 }}>Týždeň {kt} · {shortD(monday)} – {shortD(addDays(monday,6))}</div>
+          <div style={{ width:58 }} />
+        </div>
+        <div className="scrollpane" style={{ position:"relative", flex:1, padding:"8px 16px 40px", overflowY:"auto", fontFamily:SANS }}>
+          {/* hero */}
+          <div className="rise" style={{ "--i":0, ...glass(), borderRadius:18, padding:"26px 16px", marginBottom:12, textAlign:"center" }}>
+            <div style={{ fontSize:13, textTransform:"uppercase", letterSpacing:"0.18em", color:P.faint }}>Tento týždeň · účet {fmt$(ws.startBal)}</div>
+            <div style={{ fontSize:52, fontWeight:200, fontFamily:SANS, letterSpacing:"-0.03em", marginTop:10,
+              color: (ws.weekPct??0)>=0?P.ice:P.loss,
+              textShadow: (ws.weekPct??0)>=0?"0 0 24px rgba(184,247,255,0.35)":"0 0 24px rgba(252,68,34,0.3)" }}>
+              {ws.weekPct==null?"—":fmtPct(ws.weekPct)}
+            </div>
+            <div style={{ fontSize:17, fontFamily:MONO, color:P.dim, marginTop:10 }}>
+              <span style={{ color: ws.sum>=0?P.win:P.loss }}>{fmt$(ws.sum, true)}</span>
+              <span style={{ color:P.faint }}> → </span>{fmt$(ws.endBal)}
+              <span style={{ color:P.faint }}> · </span>
+              <span style={{ color:(ws.fromStartPct??0)>=0?P.win:P.loss }}>{fmtPct(ws.fromStartPct,1)} od štartu</span>
+            </div>
+          </div>
+          {/* denné P/L */}
+          <div className="rise" style={{ "--i":1, ...glass(), borderRadius:18, padding:"18px 16px 12px", marginBottom:12 }}>
+            <div style={{ fontSize:12.5, textTransform:"uppercase", color:P.faint, letterSpacing:"0.14em", marginBottom:14 }}>Dni v týždni</div>
+            <div style={{ display:"flex", alignItems:"stretch", gap:10, height:170 }}>
+              {days.map((x,i) => {
+                const h = Math.abs(x.sum)/maxAbs * 56;
+                const pct = ws.startBal ? x.sum/ws.startBal : null;
+                return (
+                  <div key={x.d} style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", minWidth:0 }}>
+                    <div style={{ fontSize:12.5, fontFamily:MONO, fontWeight:700, whiteSpace:"nowrap",
+                      color: x.n===0?P.faint : x.sum>=0?"#4FC3DF":P.loss, marginBottom:6 }}>
+                      {x.n===0?"·":fmtPct(pct,1)}
+                    </div>
+                    <div style={{ flex:1, width:"100%", maxWidth:56, display:"flex", flexDirection:"column" }}>
+                      <div style={{ height:62, display:"flex", flexDirection:"column", justifyContent:"flex-end" }}>
+                        {x.sum>0 && <div className="bar-grow" style={{ "--i":i, height:Math.max(4,h), borderRadius:"6px 6px 0 0",
+                          background:`linear-gradient(180deg, ${P.ice}, ${P.win})`, boxShadow:"0 0 10px rgba(0,165,206,0.4)" }} />}
+                      </div>
+                      <div style={{ height:1, background:"rgba(255,255,255,0.14)" }} />
+                      <div style={{ height:62, display:"flex", flexDirection:"column", justifyContent:"flex-start" }}>
+                        {x.sum<0 && <div className="bar-grow" style={{ "--i":i, height:Math.max(4,h), borderRadius:"0 0 6px 6px", background:P.loss }} />}
+                      </div>
+                    </div>
+                    <div style={{ fontSize:12, fontFamily:SANS, color:P.faint, marginTop:6, whiteSpace:"nowrap" }}>{DAYS_SK[i].slice(0,2)} {shortD(x.d)}</div>
+                    <div style={{ fontSize:11.5, fontFamily:MONO, fontWeight:700, whiteSpace:"nowrap",
+                      color: x.n===0?"rgba(219,219,219,0.25)" : x.sum>=0?P.dim:P.loss }}>
+                      {x.n===0?"":fmt$(x.sum,true)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          {/* dlaždice */}
+          <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(190px, 1fr))", gap:10, marginBottom:12 }}>
+            <StatTile i={2} label="Úspešnosť spustenia" value={ws.firedPct==null?"—":fmtPct(ws.firedPct,1,false)} sub={`${ws.nFired}/${ws.nDecided} setupov`} />
+            <StatTile i={3} label="Win rate" color={(ws.winRate??0)>=0.5?P.ice:P.loss} value={ws.winRate==null?"—":fmtPct(ws.winRate,1,false)} sub={`${ws.nWins}/${ws.nClosed} uzavretých`} />
+            <StatTile i={4} label="Priemerné RR" value={ws.avgRR==null?"—":fmtRR(ws.avgRR)} sub="plánované" />
+            <StatTile i={5} label="Záznamy" value={ws.trades.length} sub={`${ws.nFired} spustených`} />
+          </div>
+          <p style={{ fontSize:13, textAlign:"center", color:P.faint }}>
+            Šípkami v menu prepneš týždeň — štatistiky sa prepočítajú.
+          </p>
+        </div>
+      </div>
+    );
+  };
+
   /* ---------- kumulatívny prehľad ---------- */
   const renderTotal = () => (
     <div className="fade-anim" style={{ position:"fixed", inset:0, zIndex:50, display:"flex", flexDirection:"column",
@@ -621,9 +706,10 @@ const App = () => {
   );
 
   /* ---------- tabuľka týždňa — ako Numbers ---------- */
-  const HeadCell = ({ children, right }) => (
+  const HeadCell = ({ children, right, center, sep }) => (
     <div style={{ fontSize:12.5, fontWeight:700, textTransform:"uppercase", letterSpacing:"0.08em",
-      color:P.faint, fontFamily:SANS, textAlign: right?"right":"left", padding:"0 2px" }}>{children}</div>
+      color:P.faint, fontFamily:SANS, textAlign: center?"center":right?"right":"left", padding:"0 2px",
+      whiteSpace:"nowrap", ...(sep?SEP:{}) }}>{children}</div>
   );
 
   const renderTable = () => {
@@ -634,8 +720,8 @@ const App = () => {
           {/* hlavička stĺpcov — ako riadok 6 v tabuľke */}
           <div className="rise" style={{ "--i":2, display:"grid", gridTemplateColumns:GRID, gap:8, alignItems:"center",
             padding:"10px 12px 9px", borderBottom:`2px solid rgba(0,121,152,0.55)` }}>
-            <HeadCell>Dátum</HeadCell><HeadCell>Nástroj</HeadCell><HeadCell right>Spust.</HeadCell><HeadCell right>Výsl.</HeadCell>
-            <HeadCell>Smer</HeadCell><HeadCell right>Poznámka</HeadCell><HeadCell right>RR</HeadCell><HeadCell right>Zisk / Strata</HeadCell><HeadCell right>%</HeadCell>
+            <HeadCell>Dátum</HeadCell><HeadCell>Nástroj</HeadCell><HeadCell center sep>Spustené</HeadCell><HeadCell center sep>Výsledok</HeadCell>
+            <HeadCell center sep>Smer</HeadCell><HeadCell right>Poznámka</HeadCell><HeadCell right>RR</HeadCell><HeadCell right>Zisk / Strata</HeadCell><HeadCell right>%</HeadCell>
           </div>
 
           {ws.trades.length === 0 && (
@@ -665,16 +751,16 @@ const App = () => {
                 {/* Nástroj */}
                 <div style={{ fontFamily:MONO, fontSize:17, fontWeight:750, color:P.text }}>{t.pair||"—"}</div>
                 {/* Spustené — prázdne sa berie ako 0 */}
-                <div style={{ fontFamily:MONO, fontSize:18, textAlign:"right", color: t.spustene===1?P.text:P.faint }}>
+                <div style={{ ...SEP, fontFamily:MONO, fontSize:18, textAlign:"center", whiteSpace:"nowrap", color: t.spustene===1?P.text:P.faint }}>
                   {t.spustene==null?0:t.spustene}
                 </div>
                 {/* Výsledok */}
-                <div style={{ fontFamily:MONO, fontSize:18, fontWeight:800, textAlign:"right",
+                <div style={{ ...SEP, fontFamily:MONO, fontSize:18, fontWeight:800, textAlign:"center", whiteSpace:"nowrap",
                   color: t.vysledok===1?P.win:t.vysledok===0?P.loss:P.faint }}>
                   {t.vysledok==null ? (t.spustene===1?"…":"") : t.vysledok}
                 </div>
                 {/* Smer */}
-                <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"left",
+                <div style={{ ...SEP, fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"center", whiteSpace:"nowrap",
                   color: sm==="L"?P.win:sm==="S"?P.loss:P.faint }}>
                   {sm ? (sm==="L"?"▲ L":"▼ S") : ""}
                 </div>
@@ -705,8 +791,8 @@ const App = () => {
               <div className="rise" style={{ "--i":10, display:"grid", gridTemplateColumns:GRID, gap:8, alignItems:"center",
                 padding:"15px 12px 12px", borderTop:`2px solid rgba(0,121,152,0.55)`, marginTop:2 }}>
                 <div style={{ gridColumn:"1 / span 2", fontSize:17, fontWeight:800, color:P.text, fontFamily:SANS }}>Úspešnosť</div>
-                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", whiteSpace:"nowrap", color:P.text }}>{ws.firedPct==null?"—":fmtPct(ws.firedPct,1,false)}</div>
-                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", whiteSpace:"nowrap", color:(ws.winRate??0)>=0.5?P.win:P.loss }}>{ws.winRate==null?"—":fmtPct(ws.winRate,1,false)}</div>
+                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"center", whiteSpace:"nowrap", color:P.text }}>{ws.firedPct==null?"—":fmtPct(ws.firedPct,1,false)}</div>
+                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"center", whiteSpace:"nowrap", color:(ws.winRate??0)>=0.5?P.win:P.loss }}>{ws.winRate==null?"—":fmtPct(ws.winRate,1,false)}</div>
                 <div style={{ gridColumn:"span 2" }}></div>
                 <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", whiteSpace:"nowrap", color:P.dim }}>{ws.avgRR==null?"—":fmtRR(ws.avgRR)}</div>
                 <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"right", whiteSpace:"nowrap", color: ws.sum>=0?P.ice:P.loss,
@@ -783,7 +869,7 @@ const App = () => {
       </div>
 
       {/* dock — širší, výraznejší */}
-      {!wizard && !ioOpen && !totalOpen && !balEdit && (
+      {!wizard && !ioOpen && !totalOpen && !weekOpen && !balEdit && (
         <React.Fragment>
           <div style={{ position:"fixed", left:0, right:0, bottom:0, height:230, zIndex:9, pointerEvents:"none",
             background:"linear-gradient(180deg, rgba(22,22,22,0) 0%, rgba(19,19,19,0.34) 38%, rgba(16,16,16,0.72) 74%, rgba(14,14,14,0.92) 100%)",
@@ -807,19 +893,13 @@ const App = () => {
                 style={{ width:56, height:56, borderRadius:18, color:P.text, fontSize:26, background:"rgba(255,255,255,0.06)" }}>›</button>
             </div>
 
-            {/* tento týždeň */}
-            <div style={{ height:56, padding:"0 14px", borderRadius:18, background:"rgba(255,255,255,0.06)",
-              border:"1px solid rgba(255,255,255,0.08)", display:"flex", flexDirection:"column", justifyContent:"center", alignItems:"center" }}>
-              <div style={{ fontSize:17, fontWeight:800, fontFamily:MONO, whiteSpace:"nowrap", color:(ws.weekPct??0)>=0?P.win:P.loss }}>{ws.weekPct==null?"—":fmtPct(ws.weekPct,1)}</div>
-              <div style={{ fontSize:10, letterSpacing:"0.14em", textTransform:"uppercase", color:P.faint }}>týždeň</div>
-            </div>
-
-            {/* týždeň % */}
-            <div style={{ height:56, padding:"0 16px", borderRadius:18, background:"rgba(255,255,255,0.06)",
-              border:"1px solid rgba(255,255,255,0.08)", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center" }}>
+            {/* týždeň — otvorí týždenné štatistiky */}
+            <button onClick={()=>setWeekOpen(true)} className="jpress" aria-label="Týždenné štatistiky"
+              style={{ height:56, padding:"0 16px", borderRadius:18, background:"rgba(255,255,255,0.06)",
+                border:"1px solid rgba(255,255,255,0.08)" }}>
               <div style={{ fontSize:17, fontWeight:800, fontFamily:MONO, whiteSpace:"nowrap", color:(ws.weekPct??0)>=0?P.ice:P.loss }}>{ws.weekPct==null?"—":fmtPct(ws.weekPct,1)}</div>
               <div style={{ fontSize:10, letterSpacing:"0.14em", textTransform:"uppercase", color:P.faint }}>týždeň</div>
-            </div>
+            </button>
 
             {/* celý účet */}
             <button onClick={()=>setTotalOpen(true)} className="jpress" aria-label="Kumulatívne štatistiky"
@@ -852,6 +932,7 @@ const App = () => {
       {wizard && renderWizard()}
       {balEdit && renderBalEdit()}
       {totalOpen && renderTotal()}
+      {weekOpen && renderWeek()}
       {ioOpen && renderIO()}
     </div>
   );
