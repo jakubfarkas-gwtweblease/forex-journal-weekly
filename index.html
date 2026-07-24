@@ -19,18 +19,18 @@
   body { overscroll-behavior-y: none; }
   #root { position:absolute; inset:0; overflow:hidden; }
   .scrollpane { position:absolute; inset:0; overflow-y:auto; -webkit-overflow-scrolling:touch; }
-  @keyframes riseIn { from { transform:translateY(16px); opacity:0; } to { transform:translateY(0); opacity:1; } }
+  @keyframes riseIn { from { transform:translateY(14px); opacity:0; } to { transform:translateY(0); opacity:1; } }
   @keyframes slideUp { from { transform:translateY(32px); opacity:0; } to { transform:translateY(0); opacity:1; } }
   @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
   @keyframes barGrow { from { transform:scaleX(0); } to { transform:scaleX(1); } }
-  .rise { opacity:0; animation:riseIn 480ms cubic-bezier(.2,.8,.2,1) forwards; animation-delay:calc(var(--i,0)*60ms); }
+  .rise { opacity:0; animation:riseIn 420ms cubic-bezier(.2,.8,.2,1) forwards; animation-delay:calc(var(--i,0)*50ms); }
   .slide-anim { animation:slideUp 260ms cubic-bezier(.2,.8,.2,1); }
   .fade-anim { animation:fadeIn 200ms ease; }
-  .bar-grow { transform-origin:left center; animation:barGrow 700ms cubic-bezier(.2,.8,.2,1) forwards; animation-delay:calc(var(--i,0)*80ms + 150ms); transform:scaleX(0); }
+  .bar-grow { transform-origin:left center; animation:barGrow 700ms cubic-bezier(.2,.8,.2,1) forwards; transform:scaleX(0); }
   .jchip { transition:transform 120ms ease, background 150ms ease, color 150ms ease, border-color 150ms ease; }
   .jchip:active { transform:scale(0.94); }
   .jpress { transition:transform 110ms ease, opacity 140ms ease; }
-  .jpress:active { transform:scale(0.96); }
+  .jpress:active { transform:scale(0.97); }
   .jfocus:focus { border-color:rgba(0,121,152,0.65) !important; box-shadow:0 0 0 3px rgba(0,121,152,0.16); }
   @media (prefers-reduced-motion: reduce) {
     .jchip,.jpress { transition:none !important; }
@@ -38,7 +38,7 @@
   }
   input,textarea,button { font:inherit; }
   button { cursor:pointer; border:none; background:none; }
-  input[type="date"] { -webkit-appearance:none; appearance:none; display:block; min-width:0; max-width:100%; width:100%; text-align:left; font-size:15px; min-height:46px; }
+  input[type="date"] { -webkit-appearance:none; appearance:none; display:block; min-width:0; max-width:100%; width:100%; text-align:left; font-size:17px; min-height:50px; }
   input[type="date"]::-webkit-date-and-time-value { text-align:left; margin:0; }
   input[type="date"]::-webkit-calendar-picker-indicator { filter:invert(0.8); opacity:0.5; }
 </style>
@@ -49,15 +49,15 @@
 const { useState, useEffect, useMemo, useRef } = React;
 
 /* ---------- MB JOURNAL · týždenná kniha obchodov ---------- */
-const APP_VERSION = "2026-07-24.1"; // pri každom update na GitHube zvýš
+const APP_VERSION = "2026-07-24.2"; // pri každom update na GitHube zvýš
 const STORAGE_KEY = "mb-journal-v1"; // nikdy nemeniť — dáta sú pod týmto kľúčom
 
 const P = {
   bg:"#232323", bgDeep:"#161616", text:"#FFFFFF", dim:"#DBDBDB",
-  faint:"rgba(219,219,219,0.45)", slate:"#636363",
-  win:"#007998", loss:"#FC4422", ice:"#B8F7FF", gold:"#B8F7FF", accent:"#007998",
-  winTint:"rgba(0,121,152,0.18)", lossTint:"rgba(252,68,34,0.10)",
-  goldTint:"rgba(184,247,255,0.07)", slateTint:"rgba(99,99,99,0.22)",
+  faint:"rgba(219,219,219,0.5)", slate:"#636363",
+  win:"#00A5CE", loss:"#FC4422", ice:"#B8F7FF", gold:"#B8F7FF", accent:"#007998",
+  winTint:"rgba(0,121,152,0.16)", lossTint:"rgba(252,68,34,0.10)",
+  goldTint:"rgba(184,247,255,0.06)", slateTint:"rgba(99,99,99,0.20)",
   glassBg:"#2E2E2E", border:"rgba(255,255,255,0.08)", track:"rgba(255,255,255,0.09)",
 };
 const GRAD = "linear-gradient(135deg, #007998 0%, #B8F7FF 170%)";
@@ -69,6 +69,10 @@ const glass = (extra={}) => ({
 });
 
 const PAIRS = ["SPX","NDX","DAX","Brent","XAU","EUR","GBP","JPY"];
+
+/* stĺpce tabuľky — ako v Numbers: Dátum | Nástroj | Spustené | Výsledok | Pozn | RR | Zisk/Strata | % */
+const GRID = "64px 74px 52px 52px minmax(90px,1fr) 62px 118px 76px";
+const GRID_MIN = 620; // px — pod touto šírkou sa tabuľka posúva horizontálne
 
 /* ---------- dátumy ---------- */
 const pad2 = (n) => String(n).padStart(2,"0");
@@ -98,6 +102,7 @@ const fmtPct = (n, dec=2, sign=true) => {
   const s = Math.abs(n*100).toLocaleString("sk-SK",{minimumFractionDigits:dec, maximumFractionDigits:dec});
   return (n<0?"−":sign&&n>0?"+":"") + s + " %";
 };
+const fmtRR = (n) => n==null ? "" : n.toLocaleString("sk-SK",{maximumFractionDigits:2});
 const num = (s) => { const v = parseFloat(String(s??"").replace(/\s/g,"").replace(",",".")); return isNaN(v)?null:v; };
 const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
@@ -111,7 +116,6 @@ const loadState = () => {
 const saveState = (s) => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); return true; } catch(e){ return false; } };
 
 /* ---------- výpočty ---------- */
-/* zostatok na začiatku týždňa: explicitný záznam, inak odvodený z posledného známeho + P/L medzi tým */
 const weekStartBalance = (state, monday) => {
   if (state.balances[monday] != null) return { val: state.balances[monday], explicit: true };
   const known = Object.keys(state.balances).filter(k => k < monday).sort();
@@ -156,11 +160,9 @@ const totalStats = (state) => {
   const wins = closed.filter(t => t.vysledok === 1);
   const rrs = all.map(t => t.rr).filter(v => v != null);
   const sum = all.reduce((a,t) => a + (t.pnl ?? 0), 0);
-  /* aktuálny zostatok = koniec posledného týždňa s dátami (alebo štart) */
   const mondays = [...new Set(all.map(t => mondayOf(t.date)).concat(Object.keys(state.balances)))].sort();
   let curBal = state.start;
   if (mondays.length) { const ws = weekStats(state, mondays[mondays.length-1]); curBal = ws.endBal; }
-  /* equity po týždňoch */
   const equity = mondays.map(m => { const ws = weekStats(state, m); return { m, end: ws.endBal, sum: ws.sum }; });
   return {
     n: all.length, nFired: fired.length, nDecided: decided.length, nClosed: closed.length, nWins: wins.length,
@@ -222,13 +224,13 @@ const importCSV = (text, state) => {
 };
 
 /* ---------- primitívy ---------- */
-const Chip = ({ active, onClick, children, tone="accent", small }) => {
+const Chip = ({ active, onClick, children, tone="accent", big }) => {
   const bg = tone==="loss"?P.loss:tone==="gold"?P.gold:P.accent;
   return (
     <button onClick={onClick} className="jchip" style={{
-      display:"inline-block", borderRadius:999, marginRight:8, marginBottom:8,
-      padding: small?"6px 12px":"9px 16px", fontSize: small?12:14, fontFamily:SANS,
-      fontWeight: active?650:430, color: active?(tone==="gold"?"#0E3540":"#fff"):P.dim,
+      display:"inline-block", borderRadius:999, marginRight:9, marginBottom:9,
+      padding: big?"12px 20px":"10px 17px", fontSize: big?17:15.5, fontFamily:SANS,
+      fontWeight: active?680:450, color: active?(tone==="gold"?"#0E3540":"#fff"):P.dim,
       background: active?bg:P.glassBg, border:`1px solid ${active?"transparent":P.border}`,
       boxShadow: active?`0 3px 14px ${tone==="loss"?"rgba(252,68,34,0.25)":"rgba(0,121,152,0.28)"}`:"none",
       whiteSpace:"nowrap" }}>
@@ -237,14 +239,14 @@ const Chip = ({ active, onClick, children, tone="accent", small }) => {
   );
 };
 const Field = ({ label, children }) => (
-  <div style={{ marginBottom:18 }}>
-    <div style={{ fontSize:11, textTransform:"uppercase", marginBottom:8, color:P.faint, letterSpacing:"0.12em", fontFamily:SANS }}>{label}</div>
+  <div style={{ marginBottom:20 }}>
+    <div style={{ fontSize:12.5, textTransform:"uppercase", marginBottom:9, color:P.faint, letterSpacing:"0.12em", fontFamily:SANS }}>{label}</div>
     {children}
   </div>
 );
 const Input = ({ mono, style, ...props }) => (
-  <input {...props} className="jfocus" style={{ ...glass(), width:"100%", padding:"12px 16px", borderRadius:14,
-    fontSize:16, color:P.text, fontFamily: mono?MONO:SANS, outline:"none", ...style }} />
+  <input {...props} className="jfocus" style={{ ...glass(), width:"100%", padding:"14px 16px", borderRadius:14,
+    fontSize:17, color:P.text, fontFamily: mono?MONO:SANS, outline:"none", ...style }} />
 );
 
 const Background = () => (
@@ -255,17 +257,16 @@ const Background = () => (
 );
 
 const StatTile = ({ label, value, sub, color, i=0 }) => (
-  <div className="rise" style={{ "--i":i, ...glass(), borderRadius:15, padding:"12px 13px" }}>
-    <div style={{ fontSize:9.5, textTransform:"uppercase", letterSpacing:"0.12em", color:P.faint, fontFamily:SANS }}>{label}</div>
-    <div style={{ fontSize:20, fontWeight:800, fontFamily:MONO, color:color||P.text, marginTop:5, letterSpacing:"-0.02em",
+  <div className="rise" style={{ "--i":i, ...glass(), borderRadius:16, padding:"15px 16px" }}>
+    <div style={{ fontSize:11.5, textTransform:"uppercase", letterSpacing:"0.12em", color:P.faint, fontFamily:SANS }}>{label}</div>
+    <div style={{ fontSize:26, fontWeight:800, fontFamily:MONO, color:color||P.text, marginTop:6, letterSpacing:"-0.02em",
       textShadow: color===P.ice?"0 0 14px rgba(184,247,255,0.35)":"none" }}>{value}</div>
-    {sub && <div style={{ fontSize:10.5, color:P.faint, fontFamily:MONO, marginTop:2 }}>{sub}</div>}
+    {sub && <div style={{ fontSize:13, color:P.faint, fontFamily:MONO, marginTop:3 }}>{sub}</div>}
   </div>
 );
 
-/* equity mini-graf po týždňoch */
 const EquityLine = ({ equity, start }) => {
-  if (!equity || equity.length < 2) return <div style={{ color:P.faint, fontSize:13, fontFamily:SANS }}>Potrebné aspoň 2 týždne dát.</div>;
+  if (!equity || equity.length < 2) return <div style={{ color:P.faint, fontSize:15, fontFamily:SANS }}>Potrebné aspoň 2 týždne dát.</div>;
   const W=320, H=120, pad=10;
   const ys = equity.map(e => e.end);
   const minY = Math.min(start, ...ys), maxY = Math.max(start, ...ys);
@@ -290,9 +291,9 @@ const EquityLine = ({ equity, start }) => {
           style={{ filter:`drop-shadow(0 0 6px ${up?"rgba(184,247,255,0.4)":"rgba(252,68,34,0.4)"})` }} />
         <circle cx={X(equity.length-1)} cy={Y(last.end)} r="4" fill={P.ice} style={{ filter:"drop-shadow(0 0 5px rgba(184,247,255,0.8))" }} />
       </svg>
-      <div style={{ display:"flex", justifyContent:"space-between", fontSize:10, fontFamily:MONO, color:P.faint, marginTop:4 }}>
+      <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, fontFamily:MONO, color:P.faint, marginTop:5 }}>
         <span>KT{isoWeekNum(equity[0].m)}</span>
-        <span style={{ color: up?P.ice:P.loss, fontWeight:800 }}>{fmt$(last.end)}</span>
+        <span style={{ color: up?P.ice:P.loss, fontWeight:800, fontSize:14 }}>{fmt$(last.end)}</span>
         <span>KT{isoWeekNum(last.m)}</span>
       </div>
     </div>
@@ -304,12 +305,10 @@ const App = () => {
   const [state, setState] = useState(loadState);
   const [saveErr, setSaveErr] = useState(false);
   const [monday, setMonday] = useState(() => mondayOf(todayISO()));
-  const [wizard, setWizard] = useState(null);     // { trade, editing }
+  const [wizard, setWizard] = useState(null);
   const [balEdit, setBalEdit] = useState(false);
   const [totalOpen, setTotalOpen] = useState(false);
   const [ioOpen, setIoOpen] = useState(false);
-  const [confirmDel, setConfirmDel] = useState(null);
-  const [expanded, setExpanded] = useState(null);
   const [dockCopied, setDockCopied] = useState(false);
   const [importMsg, setImportMsg] = useState("");
   const [copied, setCopied] = useState(false);
@@ -326,25 +325,26 @@ const App = () => {
   const isCurrentWeek = monday === mondayOf(todayISO());
   const csvText = useMemo(() => buildCSV(state), [state]);
 
-  /* update check (rovnaký princíp ako Glacier) */
-  const checkUpdate = async () => {
-    setUpState("checking");
+  /* update — tlačidlo hore, auto-kontrola pri štarte */
+  const checkUpdate = async (silent) => {
+    if (!silent) setUpState("checking");
     try {
       const base = location.pathname.split("?")[0];
       const res = await fetch(base + "?_=" + Date.now(), { cache:"no-store" });
       const txt = await res.text();
       const m = txt.match(/APP_VERSION\s*=\s*["']([^"']+)["']/);
-      if (!m) { setUpState("error"); return; }
+      if (!m) { if (!silent) setUpState("error"); return; }
       setUpLatest(m[1]);
-      setUpState(m[1] === APP_VERSION ? "current" : "available");
-    } catch(e) { setUpState("error"); }
+      setUpState(m[1] === APP_VERSION ? (silent ? "idle" : "current") : "available");
+    } catch(e) { if (!silent) setUpState("error"); }
   };
+  useEffect(() => { checkUpdate(true); }, []);
   const doUpdate = () => { location.href = location.pathname.split("?")[0] + "?v=" + Date.now(); };
 
   /* obchody */
   const emptyTrade = () => ({ id:uid(), date: isCurrentWeek ? todayISO() : monday, pair:"", smer:"", pozn:"", rr:"", spustene:null, vysledok:null, pnl:"" });
   const startNew = () => setWizard({ editing:false, trade: emptyTrade() });
-  const startEdit = (t) => setWizard({ editing:true, trade: { ...t,
+  const startEdit = (t) => setWizard({ editing:true, confirmDel:false, trade: { ...t,
     smer: (t.pozn==="L"||t.pozn==="S") ? t.pozn : (t.pozn||"").startsWith("L ")?"L":(t.pozn||"").startsWith("S ")?"S":"",
     pozn: (t.pozn==="L"||t.pozn==="S") ? "" : (t.pozn||"").replace(/^[LS] /,""),
     rr: t.rr==null?"":String(t.rr).replace(".",","),
@@ -359,9 +359,9 @@ const App = () => {
     const exists = state.trades.some(x => x.id === t.id);
     persist({ ...state, trades: exists ? state.trades.map(x => x.id===t.id?t:x) : [...state.trades, t] });
     setMonday(mondayOf(t.date));
-    setWizard(null); setExpanded(null);
+    setWizard(null);
   };
-  const deleteTrade = (id) => { persist({ ...state, trades: state.trades.filter(t => t.id !== id) }); setConfirmDel(null); setExpanded(null); };
+  const deleteTrade = (id) => { persist({ ...state, trades: state.trades.filter(t => t.id !== id) }); setWizard(null); };
 
   /* import / export */
   const onImportFile = (e) => {
@@ -391,18 +391,8 @@ const App = () => {
     setTimeout(()=>URL.revokeObjectURL(url), 2000);
   };
 
-  /* stavová pilulka obchodu */
-  const Pill = ({ t }) => {
-    const mk = (c,bg,l) => <span style={{ padding:"3px 9px", borderRadius:999, fontWeight:700, fontSize:10,
-      letterSpacing:"0.08em", background:bg, color:c, border:`1px solid ${c}44`, fontFamily:SANS }}>{l}</span>;
-    if (t.spustene === null) return mk(P.gold, P.goldTint, "ČAKÁ");
-    if (t.spustene === 0) return mk("#9A9A9A", P.slateTint, "NESPUSTENÝ");
-    if (t.vysledok === 1) return mk(P.win, P.winTint, "WIN");
-    if (t.vysledok === 0) return mk(P.loss, P.lossTint, "LOSS");
-    return mk(P.gold, P.goldTint, "BEŽÍ");
-  };
-
-  const smerOf = (t) => (t.pozn||"").match(/^([LS])( |$)/)?.[1] || null;
+  const smerOf = (t) => { const m = (t.pozn||"").match(/^([LS])( |$)/); return m ? m[1] : null; };
+  const poznText = (t) => (t.pozn||"").replace(/^[LS]( |$)/,"").trim();
 
   /* ---------- formulár obchodu ---------- */
   const renderWizard = () => {
@@ -412,21 +402,25 @@ const App = () => {
       <div className="fade-anim" style={{ position:"fixed", inset:0, zIndex:50, display:"flex", flexDirection:"column",
         background:"rgba(18,18,18,0.93)", backdropFilter:"blur(26px)", WebkitBackdropFilter:"blur(26px)" }}>
         <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"max(16px, env(safe-area-inset-top)) 20px 12px" }}>
-          <button onClick={()=>setWizard(null)} style={{ color:P.dim, fontFamily:SANS, fontSize:14 }}>Zrušiť</button>
-          <div style={{ color:P.text, fontWeight:600, fontFamily:SANS, fontSize:14 }}>{wizard.editing?"Upraviť obchod":"Nový obchod"}</div>
-          <div style={{ width:44 }} />
+          <button onClick={()=>setWizard(null)} style={{ color:P.dim, fontFamily:SANS, fontSize:16 }}>Zrušiť</button>
+          <div style={{ color:P.text, fontWeight:650, fontFamily:SANS, fontSize:16 }}>{wizard.editing?"Upraviť obchod":"Nový obchod"}</div>
+          {wizard.editing ? (
+            wizard.confirmDel
+              ? <button onClick={()=>deleteTrade(f.id)} style={{ color:"#fff", background:P.loss, fontFamily:SANS, fontSize:14, fontWeight:700, padding:"7px 13px", borderRadius:11 }}>Naozaj?</button>
+              : <button onClick={()=>setWizard(w=>({...w, confirmDel:true}))} style={{ color:P.loss, fontFamily:SANS, fontSize:15 }}>Vymazať</button>
+          ) : <div style={{ width:52 }} />}
         </div>
         <div style={{ flex:1, overflowY:"auto", padding:"8px 20px 20px", fontFamily:SANS }}>
           <Field label="Dátum"><Input type="date" value={f.date} onChange={e=>upd({date:e.target.value})} /></Field>
           <Field label="Nástroj">
             {PAIRS.map(p => <Chip key={p} active={f.pair===p} onClick={()=>upd({pair: f.pair===p?"":p})}>{p}</Chip>)}
             <input value={PAIRS.includes(f.pair)?"":f.pair} onChange={e=>upd({pair:e.target.value})} placeholder="iný…" className="jfocus"
-              style={{ ...glass(), display:"inline-block", padding:"7px 12px", borderRadius:999, fontSize:13, marginBottom:8, color:P.text, fontFamily:SANS, outline:"none", width:96 }} />
+              style={{ ...glass(), display:"inline-block", padding:"9px 13px", borderRadius:999, fontSize:15, marginBottom:9, color:P.text, fontFamily:SANS, outline:"none", width:104 }} />
           </Field>
-          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14 }}>
             <Field label="Smer">
-              <Chip active={f.smer==="L"} onClick={()=>upd({smer: f.smer==="L"?"":"L"})}>▲ L</Chip>
-              <Chip active={f.smer==="S"} tone="loss" onClick={()=>upd({smer: f.smer==="S"?"":"S"})}>▼ S</Chip>
+              <Chip big active={f.smer==="L"} onClick={()=>upd({smer: f.smer==="L"?"":"L"})}>▲ L</Chip>
+              <Chip big active={f.smer==="S"} tone="loss" onClick={()=>upd({smer: f.smer==="S"?"":"S"})}>▼ S</Chip>
             </Field>
             <Field label="RR (plánované)">
               <Input value={f.rr} onChange={e=>upd({rr:e.target.value})} mono inputMode="decimal" placeholder="1,50" />
@@ -436,24 +430,24 @@ const App = () => {
             <Input value={f.pozn} onChange={e=>upd({pozn:e.target.value})} placeholder="NFP pending, retest D level…" />
           </Field>
           <Field label="Spustený">
-            <Chip active={f.spustene===null} tone="gold" onClick={()=>upd({spustene:null, vysledok:null, pnl:""})}>Čaká</Chip>
-            <Chip active={f.spustene===0} onClick={()=>upd({spustene:0, vysledok:null, pnl:""})}>Nie</Chip>
-            <Chip active={f.spustene===1} onClick={()=>upd({spustene:1})}>Áno</Chip>
+            <Chip big active={f.spustene===null} tone="gold" onClick={()=>upd({spustene:null, vysledok:null, pnl:""})}>Čaká</Chip>
+            <Chip big active={f.spustene===0} onClick={()=>upd({spustene:0, vysledok:null, pnl:""})}>Nie</Chip>
+            <Chip big active={f.spustene===1} onClick={()=>upd({spustene:1})}>Áno</Chip>
           </Field>
           {f.spustene===1 && (
             <React.Fragment>
               <Field label="Výsledok">
-                <Chip active={f.vysledok===null} tone="gold" onClick={()=>upd({vysledok:null, pnl:""})}>Beží</Chip>
-                <Chip active={f.vysledok===1} onClick={()=>upd({vysledok:1})}>Win</Chip>
-                <Chip active={f.vysledok===0} tone="loss" onClick={()=>upd({vysledok:0})}>Loss</Chip>
+                <Chip big active={f.vysledok===null} tone="gold" onClick={()=>upd({vysledok:null, pnl:""})}>Beží</Chip>
+                <Chip big active={f.vysledok===1} onClick={()=>upd({vysledok:1})}>Win</Chip>
+                <Chip big active={f.vysledok===0} tone="loss" onClick={()=>upd({vysledok:0})}>Loss</Chip>
               </Field>
               {f.vysledok!==null && (
                 <Field label="Zisk / strata $">
                   <Input value={f.pnl} onChange={e=>upd({pnl:e.target.value})} mono inputMode="text"
                     placeholder={f.vysledok===1?"napr. 278,88":"napr. -205,38"}
-                    style={{ color: (num(f.pnl)??0)<0?P.loss:(num(f.pnl)??0)>0?P.ice:P.text }} />
+                    style={{ color: (num(f.pnl)??0)<0?P.loss:(num(f.pnl)??0)>0?P.ice:P.text, fontSize:19 }} />
                   {num(f.pnl)!=null && ws.startBal>0 && (
-                    <div style={{ fontSize:12, color:P.faint, fontFamily:MONO, marginTop:7 }}>
+                    <div style={{ fontSize:14, color:P.faint, fontFamily:MONO, marginTop:8 }}>
                       = {fmtPct(num(f.pnl)/ws.startBal)} z účtu na začiatku týždňa
                     </div>
                   )}
@@ -463,9 +457,9 @@ const App = () => {
           )}
         </div>
         <div style={{ display:"flex", gap:12, padding:"14px 20px max(20px, env(safe-area-inset-bottom))" }}>
-          <button onClick={()=>setWizard(null)} className="jpress" style={{ ...glass(), flex:1, padding:"14px 0", borderRadius:14, color:P.dim, fontSize:16, fontFamily:SANS }}>Zrušiť</button>
-          <button onClick={()=>ok&&saveTrade()} className="jpress" style={{ flex:1, padding:"14px 0", borderRadius:14,
-            background: ok?GRAD:P.slate, color:"#fff", fontSize:16, fontWeight:700, fontFamily:SANS, opacity:ok?1:0.5,
+          <button onClick={()=>setWizard(null)} className="jpress" style={{ ...glass(), flex:1, padding:"16px 0", borderRadius:15, color:P.dim, fontSize:17, fontFamily:SANS }}>Zrušiť</button>
+          <button onClick={()=>ok&&saveTrade()} className="jpress" style={{ flex:1.4, padding:"16px 0", borderRadius:15,
+            background: ok?GRAD:P.slate, color:"#fff", fontSize:17, fontWeight:700, fontFamily:SANS, opacity:ok?1:0.5,
             boxShadow: ok?"0 8px 22px rgba(0,121,152,0.35)":"none" }}>
             {wizard.editing?"Uložiť zmeny":"Zapísať"}
           </button>
@@ -476,27 +470,28 @@ const App = () => {
 
   /* ---------- zostatok ---------- */
   const renderBalEdit = () => {
-    const [val, setVal] = [balEdit.val, (v)=>setBalEdit({...balEdit, val:v})];
+    const val = balEdit.val;
+    const setVal = (v) => setBalEdit({ ...balEdit, val: v });
     const ok = num(val) != null;
     return (
       <div className="fade-anim" style={{ position:"fixed", inset:0, zIndex:60, display:"flex", flexDirection:"column", justifyContent:"flex-end",
         background:"rgba(18,18,18,0.9)", backdropFilter:"blur(24px)", WebkitBackdropFilter:"blur(24px)" }}>
-        <div className="slide-anim" style={{ ...glass({background:"#262626"}), borderRadius:"26px 26px 0 0", padding:"24px 20px 36px", fontFamily:SANS }}>
-          <h2 style={{ color:P.text, fontSize:19, fontWeight:700, marginBottom:6 }}>Zostatok na začiatku KT{kt}</h2>
-          <p style={{ color:P.dim, fontSize:13, marginBottom:18 }}>Zapíš presný stav účtu z platformy. Ak nič nezapíšeš, počíta sa automaticky z minulého týždňa.</p>
+        <div className="slide-anim" style={{ ...glass({background:"#262626"}), borderRadius:"26px 26px 0 0", padding:"26px 20px 40px", fontFamily:SANS }}>
+          <h2 style={{ color:P.text, fontSize:21, fontWeight:700, marginBottom:7 }}>Účet na začiatku KT{kt}</h2>
+          <p style={{ color:P.dim, fontSize:15, marginBottom:20 }}>Zapíš presný stav z platformy. Bez zápisu sa počíta automaticky z minulého týždňa.</p>
           <Field label="Zostatok $">
-            <Input value={val} onChange={e=>setVal(e.target.value)} mono inputMode="text" placeholder="98 206,35" autoFocus />
+            <Input value={val} onChange={e=>setVal(e.target.value)} mono inputMode="text" placeholder="98 206,35" autoFocus style={{ fontSize:20 }} />
           </Field>
           <div style={{ display:"flex", gap:12 }}>
             {state.balances[monday]!=null && (
               <button onClick={()=>{ const b={...state.balances}; delete b[monday]; persist({...state, balances:b}); setBalEdit(false); }}
-                className="jpress" style={{ ...glass({border:"1px solid rgba(252,68,34,0.35)"}), padding:"14px 16px", borderRadius:14, color:P.loss, fontSize:14, fontFamily:SANS }}>
+                className="jpress" style={{ ...glass({border:"1px solid rgba(252,68,34,0.35)"}), padding:"16px 18px", borderRadius:15, color:P.loss, fontSize:16, fontFamily:SANS }}>
                 Zmazať
               </button>
             )}
-            <button onClick={()=>setBalEdit(false)} className="jpress" style={{ ...glass(), flex:1, padding:"14px 0", borderRadius:14, color:P.dim, fontSize:16, fontFamily:SANS }}>Zrušiť</button>
+            <button onClick={()=>setBalEdit(false)} className="jpress" style={{ ...glass(), flex:1, padding:"16px 0", borderRadius:15, color:P.dim, fontSize:17, fontFamily:SANS }}>Zrušiť</button>
             <button onClick={()=>{ if(!ok) return; persist({...state, balances:{...state.balances, [monday]: num(val)}}); setBalEdit(false); }}
-              className="jpress" style={{ flex:1, padding:"14px 0", borderRadius:14, background: ok?GRAD:P.slate, color:"#fff", fontSize:16, fontWeight:700, fontFamily:SANS, opacity:ok?1:0.5 }}>
+              className="jpress" style={{ flex:1, padding:"16px 0", borderRadius:15, background: ok?GRAD:P.slate, color:"#fff", fontSize:17, fontWeight:700, fontFamily:SANS, opacity:ok?1:0.5 }}>
               Uložiť
             </button>
           </div>
@@ -510,35 +505,34 @@ const App = () => {
     <div className="fade-anim" style={{ position:"fixed", inset:0, zIndex:50, display:"flex", flexDirection:"column",
       background:"rgba(18,18,18,0.94)", backdropFilter:"blur(26px)", WebkitBackdropFilter:"blur(26px)" }}>
       <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"max(16px, env(safe-area-inset-top)) 20px 12px" }}>
-        <button onClick={()=>setTotalOpen(false)} style={{ color:P.dim, fontFamily:SANS, fontSize:14 }}>Zavrieť</button>
-        <div style={{ color:P.text, fontWeight:600, fontFamily:SANS, fontSize:14 }}>Celý účet</div>
-        <div style={{ width:52 }} />
+        <button onClick={()=>setTotalOpen(false)} style={{ color:P.dim, fontFamily:SANS, fontSize:16 }}>Zavrieť</button>
+        <div style={{ color:P.text, fontWeight:650, fontFamily:SANS, fontSize:16 }}>Celý účet</div>
+        <div style={{ width:58 }} />
       </div>
       <div className="scrollpane" style={{ position:"relative", flex:1, padding:"8px 16px 40px", overflowY:"auto", fontFamily:SANS }}>
-        {/* hero: % od začiatku účtu */}
-        <div className="rise" style={{ "--i":0, ...glass(), borderRadius:18, padding:"24px 16px", marginBottom:12, textAlign:"center" }}>
-          <div style={{ fontSize:11, textTransform:"uppercase", letterSpacing:"0.18em", color:P.faint }}>Od začiatku účtu · {fmt$(state.start)}</div>
-          <div style={{ fontSize:44, fontWeight:200, fontFamily:SANS, letterSpacing:"-0.03em", marginTop:10,
+        <div className="rise" style={{ "--i":0, ...glass(), borderRadius:18, padding:"26px 16px", marginBottom:12, textAlign:"center" }}>
+          <div style={{ fontSize:13, textTransform:"uppercase", letterSpacing:"0.18em", color:P.faint }}>Od začiatku účtu · {fmt$(state.start)}</div>
+          <div style={{ fontSize:52, fontWeight:200, fontFamily:SANS, letterSpacing:"-0.03em", marginTop:10,
             color: (tot.fromStart??0)>=0?P.ice:P.loss,
             textShadow: (tot.fromStart??0)>=0?"0 0 24px rgba(184,247,255,0.35)":"0 0 24px rgba(252,68,34,0.3)" }}>
             {fmtPct(tot.fromStart)}
           </div>
-          <div style={{ fontSize:14, fontFamily:MONO, color:P.dim, marginTop:8 }}>
+          <div style={{ fontSize:17, fontFamily:MONO, color:P.dim, marginTop:10 }}>
             {fmt$(tot.curBal)} <span style={{ color:P.faint }}>·</span> <span style={{ color: tot.sum>=0?P.win:P.loss }}>{fmt$(tot.sum, true)}</span>
           </div>
         </div>
-        <div className="rise" style={{ "--i":1, ...glass(), borderRadius:18, padding:"16px 14px", marginBottom:12 }}>
-          <div style={{ fontSize:11, textTransform:"uppercase", color:P.faint, letterSpacing:"0.14em", marginBottom:12 }}>Equity po týždňoch</div>
+        <div className="rise" style={{ "--i":1, ...glass(), borderRadius:18, padding:"18px 16px", marginBottom:12 }}>
+          <div style={{ fontSize:12.5, textTransform:"uppercase", color:P.faint, letterSpacing:"0.14em", marginBottom:14 }}>Equity po týždňoch</div>
           <EquityLine equity={tot.equity} start={state.start} />
         </div>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:12 }}>
           <StatTile i={2} label="Úspešnosť spustenia" value={tot.firedPct==null?"—":fmtPct(tot.firedPct,1,false)} sub={`${tot.nFired}/${tot.nDecided} setupov`} />
           <StatTile i={3} label="Win rate" color={(tot.winRate??0)>=0.5?P.ice:P.loss} value={tot.winRate==null?"—":fmtPct(tot.winRate,1,false)} sub={`${tot.nWins}/${tot.nClosed} uzavretých`} />
-          <StatTile i={4} label="Priemerné RR" value={tot.avgRR==null?"—":tot.avgRR.toLocaleString("sk-SK",{maximumFractionDigits:2})} sub="plánované" />
+          <StatTile i={4} label="Priemerné RR" value={tot.avgRR==null?"—":fmtRR(tot.avgRR)} sub="plánované" />
           <StatTile i={5} label="Záznamy" value={tot.n} sub={`${tot.weeks} týždňov`} />
         </div>
-        <p style={{ fontSize:11, textAlign:"center", color:P.faint }}>
-          Win rate len z uzavretých spustených obchodov. Nespustené setupy sa nerátajú.
+        <p style={{ fontSize:13, textAlign:"center", color:P.faint }}>
+          Win rate len z uzavretých spustených obchodov.
         </p>
       </div>
     </div>
@@ -549,235 +543,232 @@ const App = () => {
     <div className="fade-anim" style={{ position:"fixed", inset:0, zIndex:50, display:"flex", flexDirection:"column",
       background:"rgba(18,18,18,0.94)", backdropFilter:"blur(26px)", WebkitBackdropFilter:"blur(26px)" }}>
       <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"max(16px, env(safe-area-inset-top)) 20px 12px" }}>
-        <button onClick={()=>setIoOpen(false)} style={{ color:P.dim, fontFamily:SANS, fontSize:14 }}>Zavrieť</button>
-        <div style={{ color:P.text, fontWeight:600, fontFamily:SANS, fontSize:14 }}>Import · Export</div>
-        <div style={{ width:52 }} />
+        <button onClick={()=>setIoOpen(false)} style={{ color:P.dim, fontFamily:SANS, fontSize:16 }}>Zavrieť</button>
+        <div style={{ color:P.text, fontWeight:650, fontFamily:SANS, fontSize:16 }}>Import · Export</div>
+        <div style={{ width:58 }} />
       </div>
       <div style={{ flex:1, display:"flex", flexDirection:"column", padding:"4px 20px max(24px, env(safe-area-inset-bottom))", fontFamily:SANS }}>
-        <p style={{ color:P.dim, fontSize:13, marginBottom:12 }}>
-          Stiahnuť uloží CSV súbor (záloha). Kopírovať dá všetko do schránky — vlož to Claudovi na analýzu. Import načíta CSV v rovnakom formáte.
+        <p style={{ color:P.dim, fontSize:15, marginBottom:12 }}>
+          Stiahnuť uloží CSV (záloha). Kopírovať dá všetko do schránky — vlož to Claudovi. Import načíta CSV v rovnakom formáte.
         </p>
         <textarea ref={csvRef} readOnly value={csvText} onFocus={e=>e.target.select()}
-          style={{ ...glass(), flex:1, width:"100%", padding:"12px 16px", borderRadius:14, fontSize:11, color:P.text, fontFamily:MONO, outline:"none", minHeight:160, resize:"none" }} />
+          style={{ ...glass(), flex:1, width:"100%", padding:"12px 16px", borderRadius:14, fontSize:12, color:P.text, fontFamily:MONO, outline:"none", minHeight:160, resize:"none" }} />
         <div style={{ display:"flex", gap:10, marginTop:14 }}>
-          <button onClick={downloadCSV} className="jpress" style={{ flex:1, padding:"14px 0", borderRadius:14, background:GRAD, color:"#fff", fontSize:15, fontWeight:700, boxShadow:"0 8px 22px rgba(0,121,152,0.35)" }}>Stiahnuť</button>
-          <button onClick={()=>copyCSV(setCopied)} className="jpress" style={{ ...glass(), flex:1, padding:"14px 0", borderRadius:14, color:P.text, fontSize:15 }}>{copied?"Skopírované ✓":"Kopírovať"}</button>
-          <button onClick={()=>fileRef.current&&fileRef.current.click()} className="jpress" style={{ ...glass(), flex:1, padding:"14px 0", borderRadius:14, color:P.text, fontSize:15 }}>Import</button>
+          <button onClick={downloadCSV} className="jpress" style={{ flex:1, padding:"16px 0", borderRadius:15, background:GRAD, color:"#fff", fontSize:16, fontWeight:700, boxShadow:"0 8px 22px rgba(0,121,152,0.35)" }}>Stiahnuť</button>
+          <button onClick={()=>copyCSV(setCopied)} className="jpress" style={{ ...glass(), flex:1, padding:"16px 0", borderRadius:15, color:P.text, fontSize:16 }}>{copied?"Skopírované ✓":"Kopírovať"}</button>
+          <button onClick={()=>fileRef.current&&fileRef.current.click()} className="jpress" style={{ ...glass(), flex:1, padding:"16px 0", borderRadius:15, color:P.text, fontSize:16 }}>Import</button>
         </div>
         <input ref={fileRef} type="file" accept=".csv,text/csv,text/plain" onChange={onImportFile} style={{ display:"none" }} />
-        {importMsg && <div style={{ marginTop:12, fontSize:13, color:P.ice }}>{importMsg}</div>}
+        {importMsg && <div style={{ marginTop:12, fontSize:15, color:P.ice }}>{importMsg}</div>}
       </div>
     </div>
   );
 
-  /* ---------- týždenný pohľad ---------- */
-  const tradesByDay = useMemo(() => {
-    const g = [];
-    let cur = null;
-    for (const t of ws.trades) {
-      if (t.date !== cur) { g.push({ date: t.date, items: [] }); cur = t.date; }
-      g[g.length-1].items.push(t);
-    }
-    return g;
-  }, [ws]);
+  /* ---------- tabuľka týždňa — ako Numbers ---------- */
+  const HeadCell = ({ children, right }) => (
+    <div style={{ fontSize:12.5, fontWeight:700, textTransform:"uppercase", letterSpacing:"0.08em",
+      color:P.faint, fontFamily:SANS, textAlign: right?"right":"left", padding:"0 2px" }}>{children}</div>
+  );
+
+  const renderTable = () => {
+    let lastDate = null;
+    return (
+      <div style={{ overflowX:"auto", WebkitOverflowScrolling:"touch", margin:"0 -16px", padding:"0 16px" }}>
+        <div style={{ minWidth: GRID_MIN }}>
+          {/* hlavička stĺpcov — ako riadok 6 v tabuľke */}
+          <div className="rise" style={{ "--i":2, display:"grid", gridTemplateColumns:GRID, gap:8, alignItems:"center",
+            padding:"10px 12px 9px", borderBottom:`2px solid rgba(0,121,152,0.55)` }}>
+            <HeadCell>Dátum</HeadCell><HeadCell>Nástroj</HeadCell><HeadCell right>Spust.</HeadCell><HeadCell right>Výsl.</HeadCell>
+            <HeadCell>Pozn</HeadCell><HeadCell right>RR</HeadCell><HeadCell right>Zisk / Strata</HeadCell><HeadCell right>%</HeadCell>
+          </div>
+
+          {ws.trades.length === 0 && (
+            <div className="rise" style={{ "--i":3, padding:"48px 12px", textAlign:"center", color:P.faint, fontSize:16, fontFamily:SANS }}>
+              Tento týždeň zatiaľ bez záznamov. Pridaj obchod cez +.
+            </div>
+          )}
+
+          {ws.trades.map((t, i) => {
+            const newDay = t.date !== lastDate; lastDate = t.date;
+            const sm = smerOf(t);
+            const pct = t.pnl != null && ws.startBal > 0 ? t.pnl / ws.startBal : null;
+            const rowBg = t.spustene===0 ? "rgba(99,99,99,0.10)"
+              : t.vysledok===1 ? P.winTint
+              : t.vysledok===0 ? P.lossTint
+              : t.spustene===1 ? P.goldTint
+              : "rgba(184,247,255,0.03)";
+            return (
+              <div key={t.id} onClick={()=>startEdit(t)} className={i<14?"rise jpress":"jpress"} style={{ "--i":Math.min(3+i,10),
+                display:"grid", gridTemplateColumns:GRID, gap:8, alignItems:"center",
+                padding:"13px 12px", cursor:"pointer",
+                background: rowBg,
+                borderTop: newDay && i>0 ? `2px solid rgba(255,255,255,0.10)` : `1px solid rgba(255,255,255,0.045)`,
+                opacity: t.spustene===0 ? 0.6 : 1 }}>
+                {/* Dátum */}
+                <div style={{ fontFamily:MONO, fontSize:15.5, color:P.dim }}>{shortD(t.date)}</div>
+                {/* Nástroj */}
+                <div style={{ fontFamily:MONO, fontSize:17, fontWeight:750, color:P.text }}>{t.pair||"—"}</div>
+                {/* Spustené */}
+                <div style={{ fontFamily:MONO, fontSize:17, textAlign:"right", color: t.spustene===1?P.text:P.faint }}>
+                  {t.spustene==null?"·":t.spustene}
+                </div>
+                {/* Výsledok */}
+                <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"right",
+                  color: t.vysledok===1?P.win:t.vysledok===0?P.loss:P.faint }}>
+                  {t.vysledok==null ? (t.spustene===1?"…":"") : t.vysledok}
+                </div>
+                {/* Pozn */}
+                <div style={{ fontSize:16, color:P.dim, fontFamily:SANS, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
+                  {sm && <span style={{ fontWeight:800, color: sm==="L"?P.win:P.loss, marginRight: poznText(t)?7:0 }}>{sm}</span>}
+                  {poznText(t)}
+                </div>
+                {/* RR */}
+                <div style={{ fontFamily:MONO, fontSize:16, textAlign:"right", color:P.dim }}>{fmtRR(t.rr)}</div>
+                {/* Zisk/Strata */}
+                <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"right",
+                  color: t.pnl==null?P.faint : t.pnl<0?P.loss : t.pnl>0?P.ice : P.dim,
+                  textShadow: t.pnl>0?"0 0 12px rgba(184,247,255,0.4)":"none" }}>
+                  {t.pnl==null?"":fmt$(t.pnl)}
+                </div>
+                {/* % */}
+                <div style={{ fontFamily:MONO, fontSize:15.5, fontWeight:700, textAlign:"right",
+                  color: pct==null?P.faint : pct<0?P.loss : P.win }}>
+                  {pct==null?"":fmtPct(pct,1)}
+                </div>
+              </div>
+            );
+          })}
+
+          {/* súčtové riadky — presne ako riadky 31 a 32 v tabuľke, zarovnané pod stĺpcami */}
+          {ws.trades.length > 0 && (
+            <React.Fragment>
+              <div className="rise" style={{ "--i":10, display:"grid", gridTemplateColumns:GRID, gap:8, alignItems:"center",
+                padding:"15px 12px 12px", borderTop:`2px solid rgba(0,121,152,0.55)`, marginTop:2 }}>
+                <div style={{ gridColumn:"1 / span 2", fontSize:16, fontWeight:800, color:P.text, fontFamily:SANS }}>Úspešnosť</div>
+                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", color:P.text }}>{ws.firedPct==null?"—":fmtPct(ws.firedPct,1,false)}</div>
+                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", color:(ws.winRate??0)>=0.5?P.win:P.loss }}>{ws.winRate==null?"—":fmtPct(ws.winRate,1,false)}</div>
+                <div></div>
+                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", color:P.dim }}>{ws.avgRR==null?"—":fmtRR(ws.avgRR)}</div>
+                <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"right", color: ws.sum>=0?P.ice:P.loss,
+                  textShadow: ws.sum>0?"0 0 12px rgba(184,247,255,0.4)":"none" }}>{fmt$(ws.sum, true)}</div>
+                <div style={{ fontFamily:MONO, fontSize:15.5, fontWeight:800, textAlign:"right", color: (ws.weekPct??0)>=0?P.win:P.loss }}>{fmtPct(ws.weekPct,1)}</div>
+              </div>
+              <div className="rise" style={{ "--i":11, display:"grid", gridTemplateColumns:GRID, gap:8, alignItems:"center", padding:"4px 12px 14px" }}>
+                <div style={{ gridColumn:"1 / span 6", fontSize:14, color:P.faint, fontFamily:SANS }}>Koniec týždňa · od štartu účtu →</div>
+                <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"right", color:P.text }}>{fmt$(ws.endBal)}</div>
+                <div style={{ fontFamily:MONO, fontSize:15.5, fontWeight:800, textAlign:"right", color:(ws.fromStartPct??0)>=0?P.win:P.loss }}>{fmtPct(ws.fromStartPct,1)}</div>
+              </div>
+            </React.Fragment>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div>
       <Background />
-      <div className="scrollpane" style={{ paddingBottom:180, fontFamily:SANS }}>
+      <div className="scrollpane" style={{ paddingBottom:190, fontFamily:SANS }}>
         {/* hlavička */}
-        <div style={{ padding:"max(24px, env(safe-area-inset-top)) 16px 14px" }}>
+        <div style={{ padding:"max(24px, env(safe-area-inset-top)) 16px 10px" }}>
           <div className="rise" style={{ "--i":0, display:"flex", alignItems:"center", justifyContent:"space-between" }}>
-            <div style={{ fontSize:11, textTransform:"uppercase", color:P.faint, letterSpacing:"0.18em" }}>Obchodný denník</div>
-            <button onClick={()=>setIoOpen(true)} className="jpress"
-              style={{ ...glass(), padding:"0 13px", height:34, borderRadius:11, color:P.dim, fontSize:12.5, fontWeight:600 }}>CSV</button>
+            <div style={{ fontSize:13, textTransform:"uppercase", color:P.faint, letterSpacing:"0.18em" }}>Obchodný denník</div>
+            <div style={{ display:"flex", gap:9 }}>
+              {upState==="available" ? (
+                <button onClick={doUpdate} className="jpress"
+                  style={{ padding:"0 16px", height:42, borderRadius:13, background:GRAD, color:"#fff", fontSize:15, fontWeight:750,
+                    boxShadow:"0 6px 18px rgba(0,121,152,0.4)" }}>
+                  ⤓ Aktualizovať
+                </button>
+              ) : (
+                <button onClick={()=>checkUpdate(false)} className="jpress"
+                  style={{ ...glass(), padding:"0 15px", height:42, borderRadius:13, color: upState==="current"?P.ice:P.dim, fontSize:14.5, fontWeight:600 }}>
+                  {upState==="checking"?"Kontrolujem…":upState==="current"?"✓ Aktuálna":upState==="error"?"Si online?":"↻ Update"}
+                </button>
+              )}
+              <button onClick={()=>setIoOpen(true)} className="jpress"
+                style={{ ...glass(), padding:"0 15px", height:42, borderRadius:13, color:P.dim, fontSize:14.5, fontWeight:650 }}>CSV</button>
+            </div>
           </div>
-          {/* týždeň + zostatok */}
+          {/* týždeň + účet — ako riadky 1-2 v tabuľke */}
           <div className="rise" style={{ "--i":1, marginTop:14 }}>
-            <div style={{ display:"flex", alignItems:"baseline", gap:10 }}>
-              <span style={{ width:5, height:28, borderRadius:3, background:GRAD, flexShrink:0, boxShadow:"0 0 12px rgba(184,247,255,0.35)" }} />
-              <h1 style={{ fontSize:27, fontWeight:750, letterSpacing:"-0.02em", fontFamily:SANS,
+            <div style={{ display:"flex", alignItems:"baseline", gap:12, flexWrap:"wrap" }}>
+              <span style={{ width:5, height:32, borderRadius:3, background:GRAD, flexShrink:0, alignSelf:"center", boxShadow:"0 0 12px rgba(184,247,255,0.35)" }} />
+              <h1 style={{ fontSize:32, fontWeight:780, letterSpacing:"-0.02em", fontFamily:SANS,
                 background:`linear-gradient(100deg, ${P.text} 35%, ${P.ice} 165%)`, WebkitBackgroundClip:"text", backgroundClip:"text", color:"transparent" }}>
                 Týždeň {kt}
               </h1>
-              <span style={{ fontSize:12.5, color:P.faint, fontFamily:MONO }}>{shortD(monday)} – {shortD(addDays(monday,6))}</span>
-              {isCurrentWeek && <span style={{ fontSize:10, fontWeight:700, letterSpacing:"0.1em", color:P.ice, border:`1px solid rgba(184,247,255,0.35)`, borderRadius:999, padding:"2px 8px" }}>TERAZ</span>}
+              <span style={{ fontSize:16, color:P.faint, fontFamily:MONO }}>{shortD(monday)} – {shortD(addDays(monday,6))}</span>
+              {isCurrentWeek && <span style={{ fontSize:12, fontWeight:750, letterSpacing:"0.1em", color:P.ice, border:`1px solid rgba(184,247,255,0.35)`, borderRadius:999, padding:"3px 10px" }}>TERAZ</span>}
             </div>
             <button onClick={()=>setBalEdit({ val: ws.startBal ? String(Math.round(ws.startBal*100)/100).replace(".",",") : "" })}
-              className="jpress" style={{ display:"flex", alignItems:"baseline", gap:8, marginTop:10, marginLeft:15, textAlign:"left" }}>
-              <span style={{ fontFamily:MONO, fontSize:17, fontWeight:700, color:P.text }}>{fmt$(ws.startBal)}</span>
-              <span style={{ fontSize:11, color:P.faint }}>{ws.explicit ? "zapísaný" : "auto — ťukni a zapíš"}</span>
-              <span style={{ fontSize:12, color:P.accent }}>✎</span>
+              className="jpress" style={{ display:"flex", alignItems:"baseline", gap:10, marginTop:10, marginLeft:17, textAlign:"left" }}>
+              <span style={{ fontSize:14, color:P.faint, textTransform:"uppercase", letterSpacing:"0.1em" }}>Účet</span>
+              <span style={{ fontFamily:MONO, fontSize:22, fontWeight:800, color:P.text }}>{fmt$(ws.startBal)}</span>
+              <span style={{ fontSize:13, color: ws.explicit?P.faint:P.ice }}>{ws.explicit ? "zapísaný ✎" : "auto — ťukni a zapíš ✎"}</span>
             </button>
           </div>
           {saveErr && (
-            <div style={{ ...glass({border:"1px solid rgba(252,68,34,0.4)"}), marginTop:12, borderRadius:14, padding:"12px 16px", fontSize:13, color:P.loss }}>
+            <div style={{ ...glass({border:"1px solid rgba(252,68,34,0.4)"}), marginTop:12, borderRadius:14, padding:"13px 16px", fontSize:15, color:P.loss }}>
               Nepodarilo sa uložiť — sprav si Export ako zálohu.
             </div>
           )}
         </div>
 
-        {/* obchody */}
-        <div style={{ padding:"0 16px" }}>
-          {ws.trades.length === 0 ? (
-            <div className="rise" style={{ "--i":2, ...glass(), borderRadius:16, padding:"52px 20px", textAlign:"center", color:P.faint, fontSize:14 }}>
-              Tento týždeň zatiaľ bez záznamov. Pridaj obchod cez +.
-            </div>
-          ) : (() => { let idx = 0; return tradesByDay.map(day => (
-            <div key={day.date}>
-              <div className="rise" style={{ "--i":Math.min(2+idx,9), margin:"14px 2px 9px" }}>
-                <div style={{ display:"flex", alignItems:"baseline", gap:9, paddingBottom:7 }}>
-                  <span style={{ fontSize:12.5, fontWeight:800, letterSpacing:"0.08em", textTransform:"uppercase", color:P.text }}>{dayName(day.date)}</span>
-                  <span style={{ fontSize:11, color:P.faint, fontFamily:MONO }}>{fullD(day.date)}</span>
-                  <span style={{ marginLeft:"auto", fontSize:11, color:P.faint, fontFamily:MONO }}>{day.items.length}</span>
-                </div>
-                <div className="bar-grow" style={{ "--i":Math.min(idx,6), height:2, borderRadius:2,
-                  background:`linear-gradient(90deg, ${P.accent} 0%, rgba(0,121,152,0.25) 45%, transparent 100%)` }} />
-              </div>
-              {day.items.map(t => {
-                const i = idx++;
-                const open = expanded === t.id;
-                const sm = smerOf(t);
-                const pct = t.pnl != null && ws.startBal > 0 ? t.pnl / ws.startBal : null;
-                return (
-                  <div key={t.id} className={i<12?"rise":undefined} style={{ "--i":Math.min(i+2,9),
-                    border:`1px solid ${open?"rgba(184,247,255,0.30)": t.pnl>0?"rgba(0,121,152,0.5)":"rgba(255,255,255,0.07)"}`,
-                    borderRadius:16, marginBottom:9, overflow:"hidden",
-                    background: t.spustene===0 ? `linear-gradient(90deg, ${P.slateTint} 0%, #2E2E2E 60%)`
-                      : t.vysledok===1 ? `linear-gradient(90deg, ${P.winTint} 0%, #2E2E2E 60%)`
-                      : t.vysledok===0 ? `linear-gradient(90deg, ${P.lossTint} 0%, #2E2E2E 60%)`
-                      : `linear-gradient(90deg, ${P.goldTint} 0%, #2E2E2E 55%)`,
-                    boxShadow: open ? "inset 0 1px 0 rgba(255,255,255,0.06), 0 12px 30px rgba(0,0,0,0.45), 0 0 20px rgba(0,121,152,0.18)"
-                      : "inset 0 1px 0 rgba(255,255,255,0.05), 0 8px 22px rgba(0,0,0,0.35)",
-                    transition:"border-color 200ms ease, box-shadow 240ms ease",
-                    opacity: t.spustene===0 ? 0.62 : 1 }}>
-                    <div onClick={()=>setExpanded(open?null:t.id)} className="jpress" style={{ padding:"12px 14px", cursor:"pointer" }}>
-                      <div style={{ display:"flex", alignItems:"center", gap:9 }}>
-                        <span style={{ fontFamily:MONO, fontSize:16, fontWeight:700, color:P.text }}>{t.pair||"—"}</span>
-                        {sm && <span style={{ fontSize:12.5, fontWeight:700, color: sm==="L"?P.win:P.loss }}>{sm==="L"?"▲ L":"▼ S"}</span>}
-                        {t.rr!=null && <span style={{ fontFamily:MONO, fontSize:12, color:P.faint }}>RR {t.rr.toLocaleString("sk-SK",{maximumFractionDigits:2})}</span>}
-                        <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:9 }}>
-                          <Pill t={t} />
-                          <span style={{ color:P.faint, fontSize:15, transform:open?"rotate(90deg)":"none", transition:"transform 200ms cubic-bezier(.2,.8,.2,1)", display:"inline-block" }}>›</span>
-                        </span>
-                      </div>
-                      {(t.pnl!=null || (t.pozn && t.pozn.replace(/^[LS]( |$)/,"").trim())) && (
-                        <div style={{ marginTop:7, display:"flex", alignItems:"baseline", gap:10, flexWrap:"wrap" }}>
-                          {t.pnl!=null && (
-                            <span style={{ fontFamily:MONO, fontWeight:800, fontSize: t.pnl>0?15:13.5,
-                              color: t.pnl<0?P.loss:t.pnl>0?P.ice:P.dim,
-                              textShadow: t.pnl>0?"0 0 14px rgba(184,247,255,0.45)":"none" }}>
-                              {fmt$(t.pnl, true)}
-                            </span>
-                          )}
-                          {pct!=null && <span style={{ fontFamily:MONO, fontSize:11.5, color: pct<0?P.loss:P.win }}>{fmtPct(pct)}</span>}
-                          {t.pozn && t.pozn.replace(/^[LS]( |$)/,"").trim() && (
-                            <span style={{ fontSize:12, color:P.dim }}>{t.pozn.replace(/^[LS]( |$)/,"").trim()}</span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    {open && (
-                      <div className="fade-anim" style={{ padding:"0 14px 14px", fontSize:13, color:P.dim }}>
-                        <div style={{ marginBottom:6, fontFamily:MONO, fontSize:12, color:P.faint }}>{dayName(t.date)} · {fullD(t.date)}</div>
-                        <div style={{ display:"flex", gap:8 }}>
-                          <button onClick={()=>startEdit(t)} className="jpress" style={{ ...glass(), padding:"8px 14px", borderRadius:11, color:P.text, fontSize:13 }}>Upraviť</button>
-                          {confirmDel===t.id
-                            ? <button onClick={()=>deleteTrade(t.id)} className="jpress" style={{ background:P.loss, color:"#fff", padding:"8px 14px", borderRadius:11, fontSize:13, fontWeight:700 }}>Naozaj vymazať</button>
-                            : <button onClick={()=>setConfirmDel(t.id)} className="jpress" style={{ ...glass({border:"1px solid rgba(252,68,34,0.35)"}), padding:"8px 14px", borderRadius:11, color:P.loss, fontSize:13 }}>Vymazať</button>}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )); })()}
-
-          {/* týždenný súčet — ako riadok Úspešnosť v tabuľke */}
-          {ws.trades.length > 0 && (
-            <div className="rise" style={{ "--i":9, ...glass(), borderRadius:18, padding:"16px 14px", marginTop:18 }}>
-              <div style={{ fontSize:11, textTransform:"uppercase", color:P.faint, letterSpacing:"0.14em", marginBottom:12 }}>Súčet týždňa</div>
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:10 }}>
-                <StatTile i={0} label="Spustenosť" value={ws.firedPct==null?"—":fmtPct(ws.firedPct,1,false)} sub={`${ws.nFired}/${ws.nDecided} setupov`} />
-                <StatTile i={1} label="Win rate" color={(ws.winRate??0)>=0.5?P.ice:P.loss} value={ws.winRate==null?"—":fmtPct(ws.winRate,1,false)} sub={`${ws.nWins}/${ws.nClosed} uzavretých`} />
-                <StatTile i={2} label="Priem. RR" value={ws.avgRR==null?"—":ws.avgRR.toLocaleString("sk-SK",{maximumFractionDigits:2})} sub="plánované" />
-                <StatTile i={3} label="Týždeň" color={ws.sum>=0?P.ice:P.loss} value={fmt$(ws.sum,true)} sub={fmtPct(ws.weekPct)} />
-              </div>
-              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", padding:"10px 4px 2px", borderTop:`1px solid ${P.border}` }}>
-                <span style={{ fontSize:12, color:P.faint }}>Koniec týždňa</span>
-                <span style={{ fontFamily:MONO, fontWeight:800, fontSize:16, color:P.text }}>{fmt$(ws.endBal)}</span>
-                <span style={{ fontFamily:MONO, fontSize:12.5, fontWeight:700, color:(ws.fromStartPct??0)>=0?P.win:P.loss }}>{fmtPct(ws.fromStartPct)} od štartu</span>
-              </div>
-            </div>
-          )}
-
-          {/* verzia + update */}
-          <div style={{ marginTop:22, textAlign:"center" }}>
-            {upState==="available" ? (
-              <button onClick={doUpdate} className="jpress" style={{ background:GRAD, color:"#fff", fontSize:14, fontWeight:700, padding:"12px 22px", borderRadius:14, boxShadow:"0 6px 18px rgba(0,121,152,0.35)" }}>
-                Aktualizovať → v{upLatest}
-              </button>
-            ) : (
-              <button onClick={checkUpdate} className="jpress" style={{ ...glass(), color:P.dim, fontSize:13, padding:"10px 18px", borderRadius:12 }}>
-                {upState==="checking"?"Kontrolujem…":"Skontrolovať aktualizácie"}
-              </button>
-            )}
-            <div style={{ fontSize:11, color:P.faint, fontFamily:MONO, marginTop:9 }}>
-              {upState==="current"?"✓ Máš najnovšiu verziu · ":upState==="error"?"Nepodarilo sa overiť — si online? · ":""}v{APP_VERSION}
-            </div>
-          </div>
+        {/* tabuľka */}
+        <div style={{ padding:"4px 16px 0" }}>
+          {renderTable()}
+          <div style={{ textAlign:"center", fontSize:12.5, color:P.faint, fontFamily:MONO, marginTop:22 }}>v{APP_VERSION} · mb-journal</div>
         </div>
       </div>
 
-      {/* dock */}
+      {/* dock — širší, výraznejší */}
       {!wizard && !ioOpen && !totalOpen && !balEdit && (
         <React.Fragment>
-          <div style={{ position:"fixed", left:0, right:0, bottom:0, height:220, zIndex:9, pointerEvents:"none",
+          <div style={{ position:"fixed", left:0, right:0, bottom:0, height:230, zIndex:9, pointerEvents:"none",
             background:"linear-gradient(180deg, rgba(22,22,22,0) 0%, rgba(19,19,19,0.34) 38%, rgba(16,16,16,0.72) 74%, rgba(14,14,14,0.92) 100%)",
             WebkitMaskImage:"linear-gradient(180deg, rgba(0,0,0,0) 0%, #000 34%)", maskImage:"linear-gradient(180deg, rgba(0,0,0,0) 0%, #000 34%)" }} />
-          <div style={{ position:"fixed", left:0, right:0, bottom:"max(8px, env(safe-area-inset-bottom))", zIndex:10,
-            display:"flex", justifyContent:"center", alignItems:"center", gap:9, padding:"0 12px" }}>
+          <div style={{ position:"fixed", left:"50%", transform:"translateX(-50%)", bottom:"max(10px, env(safe-area-inset-bottom))", zIndex:10,
+            width:"calc(100% - 20px)", maxWidth:760,
+            display:"flex", justifyContent:"space-between", alignItems:"center", gap:10, padding:"9px 10px",
+            borderRadius:26, background:"rgba(42,42,42,0.78)", backdropFilter:"blur(30px) saturate(160%)", WebkitBackdropFilter:"blur(30px) saturate(160%)",
+            border:"1px solid rgba(255,255,255,0.12)", boxShadow:"inset 0 1px 0 rgba(255,255,255,0.10), 0 18px 44px rgba(0,0,0,0.6)" }}>
 
             {/* prepínanie týždňov */}
-            <div style={{ display:"flex", alignItems:"center", height:54, borderRadius:20, padding:"0 4px",
-              background:"rgba(46,46,46,0.72)", backdropFilter:"blur(28px) saturate(160%)", WebkitBackdropFilter:"blur(28px) saturate(160%)",
-              border:"1px solid rgba(255,255,255,0.10)", boxShadow:"inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 34px rgba(0,0,0,0.55)" }}>
+            <div style={{ display:"flex", alignItems:"center", gap:2, flex:1, minWidth:0 }}>
               <button onClick={()=>setMonday(addDays(monday,-7))} className="jpress" aria-label="Predchádzajúci týždeň"
-                style={{ width:44, height:46, borderRadius:16, color:P.dim, fontSize:19 }}>‹</button>
+                style={{ width:56, height:56, borderRadius:18, color:P.text, fontSize:26, background:"rgba(255,255,255,0.06)" }}>‹</button>
               <button onClick={()=>setMonday(mondayOf(todayISO()))} className="jpress" title="Skoč na aktuálny týždeň"
-                style={{ padding:"0 10px", height:46, borderRadius:16, textAlign:"center" }}>
-                <div style={{ fontSize:13.5, fontWeight:750, color:P.text, fontFamily:SANS }}>KT{kt}</div>
-                <div style={{ fontSize:9, fontFamily:MONO, color:P.faint }}>{shortD(monday)}–{shortD(addDays(monday,6))}</div>
+                style={{ padding:"0 12px", height:56, borderRadius:18, textAlign:"center", minWidth:96 }}>
+                <div style={{ fontSize:18, fontWeight:800, color:P.text, fontFamily:SANS }}>KT{kt}</div>
+                <div style={{ fontSize:11.5, fontFamily:MONO, color:P.faint }}>{shortD(monday)}–{shortD(addDays(monday,6))}</div>
               </button>
               <button onClick={()=>setMonday(addDays(monday,7))} className="jpress" aria-label="Ďalší týždeň"
-                style={{ width:44, height:46, borderRadius:16, color:P.dim, fontSize:19 }}>›</button>
+                style={{ width:56, height:56, borderRadius:18, color:P.text, fontSize:26, background:"rgba(255,255,255,0.06)" }}>›</button>
             </div>
 
             {/* celý účet */}
             <button onClick={()=>setTotalOpen(true)} className="jpress" aria-label="Kumulatívne štatistiky"
-              style={{ height:54, padding:"0 13px", borderRadius:20,
-                background:"rgba(46,46,46,0.72)", backdropFilter:"blur(28px) saturate(160%)", WebkitBackdropFilter:"blur(28px) saturate(160%)",
-                border:"1px solid rgba(255,255,255,0.10)", boxShadow:"inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 34px rgba(0,0,0,0.55)" }}>
-              <div style={{ fontSize:13, fontWeight:800, fontFamily:MONO, color:(tot.fromStart??0)>=0?P.ice:P.loss }}>{fmtPct(tot.fromStart,1)}</div>
-              <div style={{ fontSize:8.5, letterSpacing:"0.14em", textTransform:"uppercase", color:P.faint }}>účet</div>
+              style={{ height:56, padding:"0 16px", borderRadius:18, background:"rgba(255,255,255,0.06)",
+                border:"1px solid rgba(255,255,255,0.08)" }}>
+              <div style={{ fontSize:17, fontWeight:800, fontFamily:MONO, color:(tot.fromStart??0)>=0?P.ice:P.loss }}>{fmtPct(tot.fromStart,1)}</div>
+              <div style={{ fontSize:10, letterSpacing:"0.14em", textTransform:"uppercase", color:P.faint }}>účet</div>
             </button>
 
             {/* kopírovať všetko */}
             <button onClick={()=>copyCSV(setDockCopied)} className="jpress" aria-label="Kopírovať všetko do schránky"
-              style={{ width:54, height:54, borderRadius:20, fontSize:19,
-                background:"rgba(46,46,46,0.72)", backdropFilter:"blur(28px) saturate(160%)", WebkitBackdropFilter:"blur(28px) saturate(160%)",
-                border:`1px solid ${dockCopied?"rgba(184,247,255,0.55)":"rgba(255,255,255,0.10)"}`,
+              style={{ width:56, height:56, borderRadius:18, fontSize:22,
+                background:"rgba(255,255,255,0.06)",
+                border:`1px solid ${dockCopied?"rgba(184,247,255,0.55)":"rgba(255,255,255,0.08)"}`,
                 color: dockCopied?P.ice:P.dim,
-                boxShadow: dockCopied?"inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 34px rgba(0,0,0,0.55), 0 0 18px rgba(184,247,255,0.28)"
-                  :"inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 34px rgba(0,0,0,0.55)",
+                boxShadow: dockCopied?"0 0 18px rgba(184,247,255,0.28)":"none",
                 transition:"color 180ms ease, border-color 180ms ease, box-shadow 220ms ease" }}>
               {dockCopied?"✓":"⧉"}
             </button>
 
             {/* nový obchod */}
             <button onClick={startNew} className="jpress" aria-label="Pridať obchod"
-              style={{ width:58, height:58, borderRadius:"50%", fontSize:28, fontWeight:300, background:GRAD, color:"#fff",
+              style={{ width:62, height:62, borderRadius:"50%", fontSize:32, fontWeight:300, background:GRAD, color:"#fff", flexShrink:0,
                 border:"1px solid rgba(184,247,255,0.35)",
                 boxShadow:"inset 0 1px 0 rgba(255,255,255,0.35), 0 14px 34px rgba(0,0,0,0.55), 0 0 24px rgba(0,121,152,0.4)" }}>+</button>
           </div>
