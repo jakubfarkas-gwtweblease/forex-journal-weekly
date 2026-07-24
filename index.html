@@ -49,7 +49,7 @@
 const { useState, useEffect, useMemo, useRef } = React;
 
 /* ---------- MB JOURNAL · týždenná kniha obchodov ---------- */
-const APP_VERSION = "2026-07-24.2"; // pri každom update na GitHube zvýš
+const APP_VERSION = "2026-07-24.3"; // pri každom update na GitHube zvýš
 const STORAGE_KEY = "mb-journal-v1"; // nikdy nemeniť — dáta sú pod týmto kľúčom
 
 const P = {
@@ -71,8 +71,9 @@ const glass = (extra={}) => ({
 const PAIRS = ["SPX","NDX","DAX","Brent","XAU","EUR","GBP","JPY"];
 
 /* stĺpce tabuľky — ako v Numbers: Dátum | Nástroj | Spustené | Výsledok | Pozn | RR | Zisk/Strata | % */
-const GRID = "64px 74px 52px 52px minmax(90px,1fr) 62px 118px 76px";
-const GRID_MIN = 620; // px — pod touto šírkou sa tabuľka posúva horizontálne
+/* Dátum | Nástroj | Spustené | Výsledok | Smer | Poznámka | RR | Zisk/Strata | % */
+const GRID = "72px 94px 78px 78px 56px minmax(110px,1fr) 64px 126px 82px";
+const GRID_MIN = 800; // px — pod touto šírkou sa tabuľka posúva horizontálne (iPad na šírku bez posunu)
 
 /* ---------- dátumy ---------- */
 const pad2 = (n) => String(n).padStart(2,"0");
@@ -132,8 +133,9 @@ const weekStats = (state, monday) => {
   const sunday = addDays(monday, 6);
   const trades = state.trades.filter(t => t.date >= monday && t.date <= sunday)
     .sort((a,b) => a.date === b.date ? (a.id > b.id ? 1 : -1) : (a.date > b.date ? 1 : -1));
-  const decided = trades.filter(t => t.spustene !== null && t.spustene !== undefined);
-  const fired = decided.filter(t => t.spustene === 1);
+  /* prázdne Spustené sa ráta ako 0 */
+  const decided = trades;
+  const fired = trades.filter(t => t.spustene === 1);
   const closed = fired.filter(t => t.vysledok === 1 || t.vysledok === 0);
   const wins = closed.filter(t => t.vysledok === 1);
   const rrs = trades.map(t => t.rr).filter(v => v != null);
@@ -154,8 +156,9 @@ const weekStats = (state, monday) => {
 
 const totalStats = (state) => {
   const all = state.trades;
-  const decided = all.filter(t => t.spustene !== null && t.spustene !== undefined);
-  const fired = decided.filter(t => t.spustene === 1);
+  /* prázdne Spustené sa ráta ako 0 */
+  const decided = all;
+  const fired = all.filter(t => t.spustene === 1);
   const closed = fired.filter(t => t.vysledok === 1 || t.vysledok === 0);
   const wins = closed.filter(t => t.vysledok === 1);
   const rrs = all.map(t => t.rr).filter(v => v != null);
@@ -265,38 +268,88 @@ const StatTile = ({ label, value, sub, color, i=0 }) => (
   </div>
 );
 
-const EquityLine = ({ equity, start }) => {
+const EquityChart = ({ equity, start }) => {
+  const [hover, setHover] = useState(null);
+  const svgRef = useRef(null);
   if (!equity || equity.length < 2) return <div style={{ color:P.faint, fontSize:15, fontFamily:SANS }}>Potrebné aspoň 2 týždne dát.</div>;
-  const W=320, H=120, pad=10;
+  const W = 960, H = 300, padL = 12, padR = 26, padT = 40, padB = 34;
   const ys = equity.map(e => e.end);
   const minY = Math.min(start, ...ys), maxY = Math.max(start, ...ys);
-  const span = maxY - minY || 1;
-  const X = (i) => pad + (i/(equity.length-1))*(W-2*pad);
-  const Y = (v) => H - pad - ((v-minY)/span)*(H-2*pad);
+  const span = (maxY - minY) || 1;
+  const X = (i) => padL + (i/(equity.length-1))*(W-padL-padR);
+  const Y = (v) => H - padB - ((v-minY)/span)*(H-padT-padB);
   const line = equity.map((e,i)=>`${X(i)},${Y(e.end)}`).join(" ");
   const last = equity[equity.length-1];
   const up = last.end >= start;
+  const n = equity.length;
+  const labelStep = n <= 14 ? 1 : Math.ceil(n/14);
+  /* týždenná zmena v % zo začiatku daného týždňa */
+  const wkPct = equity.map(e => { const sb = e.end - e.sum; return sb ? e.sum/sb : 0; });
+  const showPctLabels = n <= 18;
+
+  const onMove = (e) => {
+    const svg = svgRef.current; if (!svg) return;
+    const r = svg.getBoundingClientRect();
+    const cx = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width * W;
+    let best = 0, bd = Infinity;
+    for (let i=0;i<n;i++){ const d = Math.abs(X(i)-cx); if (d<bd){bd=d;best=i;} }
+    setHover(best);
+  };
+
+  const h = hover != null ? equity[hover] : null;
+  const tipW = 168, tipH = 78;
+  const tipX = h ? Math.min(Math.max(X(hover)-tipW/2, 4), W-tipW-4) : 0;
+  const tipY = h ? (Y(h.end) < padT + tipH + 16 ? Y(h.end) + 18 : Y(h.end) - tipH - 14) : 0;
+
   return (
-    <div>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width:"100%", height:"auto", display:"block" }}>
-        <defs>
-          <linearGradient id="eqF" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor={up?P.win:P.loss} stopOpacity="0.34" />
-            <stop offset="1" stopColor={up?P.win:P.loss} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <line x1={pad} x2={W-pad} y1={Y(start)} y2={Y(start)} stroke={P.border} strokeWidth="1" strokeDasharray="3 4" />
-        <polygon points={`${X(0)},${Y(start)} ${line} ${X(equity.length-1)},${Y(start)}`} fill="url(#eqF)" />
-        <polyline points={line} fill="none" stroke={up?P.win:P.loss} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"
-          style={{ filter:`drop-shadow(0 0 6px ${up?"rgba(184,247,255,0.4)":"rgba(252,68,34,0.4)"})` }} />
-        <circle cx={X(equity.length-1)} cy={Y(last.end)} r="4" fill={P.ice} style={{ filter:"drop-shadow(0 0 5px rgba(184,247,255,0.8))" }} />
-      </svg>
-      <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, fontFamily:MONO, color:P.faint, marginTop:5 }}>
-        <span>KT{isoWeekNum(equity[0].m)}</span>
-        <span style={{ color: up?P.ice:P.loss, fontWeight:800, fontSize:14 }}>{fmt$(last.end)}</span>
-        <span>KT{isoWeekNum(last.m)}</span>
-      </div>
-    </div>
+    <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} style={{ width:"100%", height:"auto", display:"block", touchAction:"pan-y" }}
+      onMouseMove={onMove} onMouseLeave={()=>setHover(null)} onTouchStart={onMove} onTouchMove={onMove} onTouchEnd={()=>setTimeout(()=>setHover(null),1600)}>
+      <defs>
+        <linearGradient id="eqF" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={up?P.win:P.loss} stopOpacity="0.22" />
+          <stop offset="1" stopColor={up?P.win:P.loss} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {/* rozdeľovníky týždňov */}
+      {equity.map((e,i) => (
+        <line key={"g"+i} x1={X(i)} x2={X(i)} y1={padT-6} y2={H-padB} stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+      ))}
+      {/* nulová hladina = štart účtu */}
+      <line x1={padL} x2={W-padR} y1={Y(start)} y2={Y(start)} stroke="rgba(219,219,219,0.28)" strokeWidth="1" strokeDasharray="4 5" />
+      <text x={W-padR} y={Y(start)-6} textAnchor="end" fontSize="10.5" fill={P.faint} fontFamily={MONO}>štart {Math.round(start/1000)}k</text>
+      {/* výplň a čiara — tenšia */}
+      <polygon points={`${X(0)},${Y(start)} ${line} ${X(n-1)},${Y(start)}`} fill="url(#eqF)" />
+      <polyline points={line} fill="none" stroke={up?P.win:P.loss} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
+      {/* body + týždenné ± % */}
+      {equity.map((e,i) => (
+        <g key={"p"+i}>
+          <circle cx={X(i)} cy={Y(e.end)} r={i===n-1?4:2.3} fill={i===n-1?P.ice:(e.sum>=0?P.win:P.loss)}
+            style={ i===n-1 ? { filter:"drop-shadow(0 0 5px rgba(184,247,255,0.8))" } : undefined } />
+          {showPctLabels && (
+            <text x={X(i)} y={e.sum>=0 ? Y(e.end)-9 : Y(e.end)+16} textAnchor="middle" fontSize="10"
+              fontFamily={MONO} fontWeight="700" fill={e.sum>=0?"#4FC3DF":P.loss}>
+              {fmtPct(wkPct[i],1).replace(" %","")}
+            </text>
+          )}
+          {i % labelStep === 0 && (
+            <text x={X(i)} y={H-10} textAnchor="middle" fontSize="10.5" fill={P.faint} fontFamily={MONO}>KT{isoWeekNum(e.m)}</text>
+          )}
+        </g>
+      ))}
+      {/* kurzor */}
+      {h && (
+        <g>
+          <line x1={X(hover)} x2={X(hover)} y1={padT-6} y2={H-padB} stroke="rgba(184,247,255,0.45)" strokeWidth="1" />
+          <circle cx={X(hover)} cy={Y(h.end)} r="5" fill="none" stroke={P.ice} strokeWidth="1.5" />
+          <g transform={`translate(${tipX},${tipY})`}>
+            <rect width={tipW} height={tipH} rx="10" fill="rgba(24,24,24,0.95)" stroke="rgba(184,247,255,0.25)" />
+            <text x="12" y="20" fontSize="11.5" fill={P.faint} fontFamily={SANS} fontWeight="700">Týždeň KT{isoWeekNum(h.m)} · {shortD(h.m)}–{shortD(addDays(h.m,6))}</text>
+            <text x="12" y="42" fontSize="14.5" fill={P.text} fontFamily={MONO} fontWeight="800">{fmt$(h.end)}</text>
+            <text x="12" y="63" fontSize="12.5" fill={h.sum>=0?"#4FC3DF":P.loss} fontFamily={MONO} fontWeight="800">{fmt$(h.sum,true)} · {fmtPct(wkPct[hover],1)}</text>
+          </g>
+        </g>
+      )}
+    </svg>
   );
 };
 
@@ -521,11 +574,14 @@ const App = () => {
             {fmt$(tot.curBal)} <span style={{ color:P.faint }}>·</span> <span style={{ color: tot.sum>=0?P.win:P.loss }}>{fmt$(tot.sum, true)}</span>
           </div>
         </div>
-        <div className="rise" style={{ "--i":1, ...glass(), borderRadius:18, padding:"18px 16px", marginBottom:12 }}>
-          <div style={{ fontSize:12.5, textTransform:"uppercase", color:P.faint, letterSpacing:"0.14em", marginBottom:14 }}>Equity po týždňoch</div>
-          <EquityLine equity={tot.equity} start={state.start} />
+        <div className="rise" style={{ "--i":1, ...glass(), borderRadius:18, padding:"18px 16px 12px", marginBottom:12 }}>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:10 }}>
+            <div style={{ fontSize:12.5, textTransform:"uppercase", color:P.faint, letterSpacing:"0.14em" }}>Equity po týždňoch</div>
+            <div style={{ fontSize:12, color:P.faint, fontFamily:SANS }}>prejdi prstom / myšou po grafe</div>
+          </div>
+          <EquityChart equity={tot.equity} start={state.start} />
         </div>
-        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:12 }}>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(190px, 1fr))", gap:10, marginBottom:12 }}>
           <StatTile i={2} label="Úspešnosť spustenia" value={tot.firedPct==null?"—":fmtPct(tot.firedPct,1,false)} sub={`${tot.nFired}/${tot.nDecided} setupov`} />
           <StatTile i={3} label="Win rate" color={(tot.winRate??0)>=0.5?P.ice:P.loss} value={tot.winRate==null?"—":fmtPct(tot.winRate,1,false)} sub={`${tot.nWins}/${tot.nClosed} uzavretých`} />
           <StatTile i={4} label="Priemerné RR" value={tot.avgRR==null?"—":fmtRR(tot.avgRR)} sub="plánované" />
@@ -579,7 +635,7 @@ const App = () => {
           <div className="rise" style={{ "--i":2, display:"grid", gridTemplateColumns:GRID, gap:8, alignItems:"center",
             padding:"10px 12px 9px", borderBottom:`2px solid rgba(0,121,152,0.55)` }}>
             <HeadCell>Dátum</HeadCell><HeadCell>Nástroj</HeadCell><HeadCell right>Spust.</HeadCell><HeadCell right>Výsl.</HeadCell>
-            <HeadCell>Pozn</HeadCell><HeadCell right>RR</HeadCell><HeadCell right>Zisk / Strata</HeadCell><HeadCell right>%</HeadCell>
+            <HeadCell>Smer</HeadCell><HeadCell right>Poznámka</HeadCell><HeadCell right>RR</HeadCell><HeadCell right>Zisk / Strata</HeadCell><HeadCell right>%</HeadCell>
           </div>
 
           {ws.trades.length === 0 && (
@@ -608,18 +664,22 @@ const App = () => {
                 <div style={{ fontFamily:MONO, fontSize:15.5, color:P.dim }}>{shortD(t.date)}</div>
                 {/* Nástroj */}
                 <div style={{ fontFamily:MONO, fontSize:17, fontWeight:750, color:P.text }}>{t.pair||"—"}</div>
-                {/* Spustené */}
-                <div style={{ fontFamily:MONO, fontSize:17, textAlign:"right", color: t.spustene===1?P.text:P.faint }}>
-                  {t.spustene==null?"·":t.spustene}
+                {/* Spustené — prázdne sa berie ako 0 */}
+                <div style={{ fontFamily:MONO, fontSize:18, textAlign:"right", color: t.spustene===1?P.text:P.faint }}>
+                  {t.spustene==null?0:t.spustene}
                 </div>
                 {/* Výsledok */}
-                <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"right",
+                <div style={{ fontFamily:MONO, fontSize:18, fontWeight:800, textAlign:"right",
                   color: t.vysledok===1?P.win:t.vysledok===0?P.loss:P.faint }}>
                   {t.vysledok==null ? (t.spustene===1?"…":"") : t.vysledok}
                 </div>
-                {/* Pozn */}
-                <div style={{ fontSize:16, color:P.dim, fontFamily:SANS, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
-                  {sm && <span style={{ fontWeight:800, color: sm==="L"?P.win:P.loss, marginRight: poznText(t)?7:0 }}>{sm}</span>}
+                {/* Smer */}
+                <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"left",
+                  color: sm==="L"?P.win:sm==="S"?P.loss:P.faint }}>
+                  {sm ? (sm==="L"?"▲ L":"▼ S") : ""}
+                </div>
+                {/* Poznámka — doprava k číslam */}
+                <div style={{ fontSize:16, color:P.dim, fontFamily:SANS, textAlign:"right", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
                   {poznText(t)}
                 </div>
                 {/* RR */}
@@ -644,17 +704,17 @@ const App = () => {
             <React.Fragment>
               <div className="rise" style={{ "--i":10, display:"grid", gridTemplateColumns:GRID, gap:8, alignItems:"center",
                 padding:"15px 12px 12px", borderTop:`2px solid rgba(0,121,152,0.55)`, marginTop:2 }}>
-                <div style={{ gridColumn:"1 / span 2", fontSize:16, fontWeight:800, color:P.text, fontFamily:SANS }}>Úspešnosť</div>
-                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", color:P.text }}>{ws.firedPct==null?"—":fmtPct(ws.firedPct,1,false)}</div>
-                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", color:(ws.winRate??0)>=0.5?P.win:P.loss }}>{ws.winRate==null?"—":fmtPct(ws.winRate,1,false)}</div>
-                <div></div>
-                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", color:P.dim }}>{ws.avgRR==null?"—":fmtRR(ws.avgRR)}</div>
-                <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"right", color: ws.sum>=0?P.ice:P.loss,
+                <div style={{ gridColumn:"1 / span 2", fontSize:17, fontWeight:800, color:P.text, fontFamily:SANS }}>Úspešnosť</div>
+                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", whiteSpace:"nowrap", color:P.text }}>{ws.firedPct==null?"—":fmtPct(ws.firedPct,1,false)}</div>
+                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", whiteSpace:"nowrap", color:(ws.winRate??0)>=0.5?P.win:P.loss }}>{ws.winRate==null?"—":fmtPct(ws.winRate,1,false)}</div>
+                <div style={{ gridColumn:"span 2" }}></div>
+                <div style={{ fontFamily:MONO, fontSize:16.5, fontWeight:800, textAlign:"right", whiteSpace:"nowrap", color:P.dim }}>{ws.avgRR==null?"—":fmtRR(ws.avgRR)}</div>
+                <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"right", whiteSpace:"nowrap", color: ws.sum>=0?P.ice:P.loss,
                   textShadow: ws.sum>0?"0 0 12px rgba(184,247,255,0.4)":"none" }}>{fmt$(ws.sum, true)}</div>
-                <div style={{ fontFamily:MONO, fontSize:15.5, fontWeight:800, textAlign:"right", color: (ws.weekPct??0)>=0?P.win:P.loss }}>{fmtPct(ws.weekPct,1)}</div>
+                <div style={{ fontFamily:MONO, fontSize:15.5, fontWeight:800, textAlign:"right", whiteSpace:"nowrap", color: (ws.weekPct??0)>=0?P.win:P.loss }}>{fmtPct(ws.weekPct,1)}</div>
               </div>
               <div className="rise" style={{ "--i":11, display:"grid", gridTemplateColumns:GRID, gap:8, alignItems:"center", padding:"4px 12px 14px" }}>
-                <div style={{ gridColumn:"1 / span 6", fontSize:14, color:P.faint, fontFamily:SANS }}>Koniec týždňa · od štartu účtu →</div>
+                <div style={{ gridColumn:"1 / span 7", fontSize:14, color:P.faint, fontFamily:SANS }}>Koniec týždňa · od štartu účtu →</div>
                 <div style={{ fontFamily:MONO, fontSize:17, fontWeight:800, textAlign:"right", color:P.text }}>{fmt$(ws.endBal)}</div>
                 <div style={{ fontFamily:MONO, fontSize:15.5, fontWeight:800, textAlign:"right", color:(ws.fromStartPct??0)>=0?P.win:P.loss }}>{fmtPct(ws.fromStartPct,1)}</div>
               </div>
@@ -747,11 +807,25 @@ const App = () => {
                 style={{ width:56, height:56, borderRadius:18, color:P.text, fontSize:26, background:"rgba(255,255,255,0.06)" }}>›</button>
             </div>
 
+            {/* tento týždeň */}
+            <div style={{ height:56, padding:"0 14px", borderRadius:18, background:"rgba(255,255,255,0.06)",
+              border:"1px solid rgba(255,255,255,0.08)", display:"flex", flexDirection:"column", justifyContent:"center", alignItems:"center" }}>
+              <div style={{ fontSize:17, fontWeight:800, fontFamily:MONO, whiteSpace:"nowrap", color:(ws.weekPct??0)>=0?P.win:P.loss }}>{ws.weekPct==null?"—":fmtPct(ws.weekPct,1)}</div>
+              <div style={{ fontSize:10, letterSpacing:"0.14em", textTransform:"uppercase", color:P.faint }}>týždeň</div>
+            </div>
+
+            {/* týždeň % */}
+            <div style={{ height:56, padding:"0 16px", borderRadius:18, background:"rgba(255,255,255,0.06)",
+              border:"1px solid rgba(255,255,255,0.08)", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center" }}>
+              <div style={{ fontSize:17, fontWeight:800, fontFamily:MONO, whiteSpace:"nowrap", color:(ws.weekPct??0)>=0?P.ice:P.loss }}>{ws.weekPct==null?"—":fmtPct(ws.weekPct,1)}</div>
+              <div style={{ fontSize:10, letterSpacing:"0.14em", textTransform:"uppercase", color:P.faint }}>týždeň</div>
+            </div>
+
             {/* celý účet */}
             <button onClick={()=>setTotalOpen(true)} className="jpress" aria-label="Kumulatívne štatistiky"
               style={{ height:56, padding:"0 16px", borderRadius:18, background:"rgba(255,255,255,0.06)",
                 border:"1px solid rgba(255,255,255,0.08)" }}>
-              <div style={{ fontSize:17, fontWeight:800, fontFamily:MONO, color:(tot.fromStart??0)>=0?P.ice:P.loss }}>{fmtPct(tot.fromStart,1)}</div>
+              <div style={{ fontSize:17, fontWeight:800, fontFamily:MONO, whiteSpace:"nowrap", color:(tot.fromStart??0)>=0?P.ice:P.loss }}>{fmtPct(tot.fromStart,1)}</div>
               <div style={{ fontSize:10, letterSpacing:"0.14em", textTransform:"uppercase", color:P.faint }}>účet</div>
             </button>
 
