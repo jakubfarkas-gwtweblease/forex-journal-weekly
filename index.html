@@ -49,7 +49,7 @@
 const { useState, useEffect, useMemo, useRef } = React;
 
 /* ---------- MB JOURNAL · týždenná kniha obchodov ---------- */
-const APP_VERSION = "2026-07-24.4"; // pri každom update na GitHube zvýš
+const APP_VERSION = "2026-07-24.5"; // pri každom update na GitHube zvýš
 const STORAGE_KEY = "mb-journal-v1"; // nikdy nemeniť — dáta sú pod týmto kľúčom
 
 const P = {
@@ -559,7 +559,7 @@ const App = () => {
   /* ---------- týždenné štatistiky ---------- */
   const renderWeek = () => {
     /* denné P/L v rámci týždňa */
-    const days = [0,1,2,3,4,5,6].map(i => {
+    const days = [0,1,2,3,4].map(i => {  // len Po–Pi
       const d = addDays(monday, i);
       const list = ws.trades.filter(t => t.date === d);
       const sum = list.reduce((a,t) => a + (t.pnl ?? 0), 0);
@@ -593,28 +593,28 @@ const App = () => {
           {/* denné P/L */}
           <div className="rise" style={{ "--i":1, ...glass(), borderRadius:18, padding:"18px 16px 12px", marginBottom:12 }}>
             <div style={{ fontSize:12.5, textTransform:"uppercase", color:P.faint, letterSpacing:"0.14em", marginBottom:14 }}>Dni v týždni</div>
-            <div style={{ display:"flex", alignItems:"stretch", gap:10, height:170 }}>
+            <div style={{ display:"flex", alignItems:"stretch", gap:14, height:236, width:"100%" }}>
               {days.map((x,i) => {
-                const h = Math.abs(x.sum)/maxAbs * 56;
+                const h = Math.abs(x.sum)/maxAbs * 76;
                 const pct = ws.startBal ? x.sum/ws.startBal : null;
                 return (
                   <div key={x.d} style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", minWidth:0 }}>
-                    <div style={{ fontSize:12.5, fontFamily:MONO, fontWeight:700, whiteSpace:"nowrap",
-                      color: x.n===0?P.faint : x.sum>=0?"#4FC3DF":P.loss, marginBottom:6 }}>
+                    <div style={{ fontSize:18, fontFamily:MONO, fontWeight:800, whiteSpace:"nowrap",
+                      color: x.n===0?P.faint : x.sum>=0?"#4FC3DF":P.loss, marginBottom:8 }}>
                       {x.n===0?"·":fmtPct(pct,1)}
                     </div>
-                    <div style={{ flex:1, width:"100%", maxWidth:56, display:"flex", flexDirection:"column" }}>
-                      <div style={{ height:62, display:"flex", flexDirection:"column", justifyContent:"flex-end" }}>
-                        {x.sum>0 && <div className="bar-grow" style={{ "--i":i, height:Math.max(4,h), borderRadius:"6px 6px 0 0",
-                          background:`linear-gradient(180deg, ${P.ice}, ${P.win})`, boxShadow:"0 0 10px rgba(0,165,206,0.4)" }} />}
+                    <div style={{ flex:1, width:"100%", maxWidth:120, display:"flex", flexDirection:"column" }}>
+                      <div style={{ height:84, display:"flex", flexDirection:"column", justifyContent:"flex-end" }}>
+                        {x.sum>0 && <div className="bar-grow" style={{ "--i":i, height:Math.max(6,h), borderRadius:"8px 8px 0 0",
+                          background:`linear-gradient(180deg, ${P.ice}, ${P.win})`, boxShadow:"0 0 12px rgba(0,165,206,0.4)" }} />}
                       </div>
-                      <div style={{ height:1, background:"rgba(255,255,255,0.14)" }} />
-                      <div style={{ height:62, display:"flex", flexDirection:"column", justifyContent:"flex-start" }}>
-                        {x.sum<0 && <div className="bar-grow" style={{ "--i":i, height:Math.max(4,h), borderRadius:"0 0 6px 6px", background:P.loss }} />}
+                      <div style={{ height:1.5, background:"rgba(255,255,255,0.16)" }} />
+                      <div style={{ height:84, display:"flex", flexDirection:"column", justifyContent:"flex-start" }}>
+                        {x.sum<0 && <div className="bar-grow" style={{ "--i":i, height:Math.max(6,h), borderRadius:"0 0 8px 8px", background:P.loss }} />}
                       </div>
                     </div>
-                    <div style={{ fontSize:12, fontFamily:SANS, color:P.faint, marginTop:6, whiteSpace:"nowrap" }}>{DAYS_SK[i].slice(0,2)} {shortD(x.d)}</div>
-                    <div style={{ fontSize:11.5, fontFamily:MONO, fontWeight:700, whiteSpace:"nowrap",
+                    <div style={{ fontSize:16, fontFamily:SANS, fontWeight:650, color:P.dim, marginTop:9, whiteSpace:"nowrap" }}>{DAYS_SK[i]} {shortD(x.d)}</div>
+                    <div style={{ fontSize:15.5, fontFamily:MONO, fontWeight:750, whiteSpace:"nowrap", marginTop:2,
                       color: x.n===0?"rgba(219,219,219,0.25)" : x.sum>=0?P.dim:P.loss }}>
                       {x.n===0?"":fmt$(x.sum,true)}
                     </div>
@@ -630,9 +630,16 @@ const App = () => {
             <StatTile i={4} label="Priemerné RR" value={ws.avgRR==null?"—":fmtRR(ws.avgRR)} sub="plánované" />
             <StatTile i={5} label="Záznamy" value={ws.trades.length} sub={`${ws.nFired} spustených`} />
           </div>
-          <p style={{ fontSize:13, textAlign:"center", color:P.faint }}>
-            Šípkami v menu prepneš týždeň — štatistiky sa prepočítajú.
-          </p>
+          <div style={{ display:"flex", justifyContent:"flex-end", alignItems:"center", gap:12, marginTop:6, paddingBottom:8 }}>
+            <div style={{ textAlign:"right" }}>
+              <div style={{ fontSize:19, fontWeight:800, color:P.text, fontFamily:SANS }}>Týždeň {kt}</div>
+              <div style={{ fontSize:13, fontFamily:MONO, color:P.faint }}>{shortD(monday)} – {shortD(addDays(monday,6))}</div>
+            </div>
+            <button onClick={()=>setMonday(addDays(monday,-7))} className="jpress" aria-label="Predchádzajúci týždeň"
+              style={{ ...glass(), width:60, height:60, borderRadius:18, color:P.text, fontSize:28 }}>‹</button>
+            <button onClick={()=>setMonday(addDays(monday,7))} className="jpress" aria-label="Ďalší týždeň"
+              style={{ ...glass(), width:60, height:60, borderRadius:18, color:P.text, fontSize:28 }}>›</button>
+          </div>
         </div>
       </div>
     );
